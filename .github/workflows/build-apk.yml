@@ -15,9 +15,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -28,7 +28,9 @@ jobs:
           cache: true
 
       - name: Generate Android project
-        run: flutter create --org com.vkr --project-name van_sales --platforms android .
+        run: |
+          flutter create --org com.vkr --project-name van_sales --platforms android .
+          rm -rf test   # template test refers to the template app, not ours
 
       - name: Configure Android (permissions, min SDK, app name)
         run: |
@@ -46,7 +48,7 @@ jobs:
       - run: flutter pub get
 
       - name: Analyze (errors only)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
         run: flutter build apk --release
