@@ -165,13 +165,15 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
                     ),
                   'grid3' => GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.66),
+                      // ~3 columns on a phone, more on a tablet
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.66),
                       itemCount: shown.length,
                       itemBuilder: (_, i) => _Card(item: shown[i], compact: true, onAdd: () => _add(s, shown[i]['item_code'])),
                     ),
                   _ => GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.72),
+                      // 2 columns on a phone, 4-6 on a tablet
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.72),
                       itemCount: shown.length,
                       itemBuilder: (_, i) => _Card(item: shown[i], compact: false, onAdd: () => _add(s, shown[i]['item_code'])),
                     ),

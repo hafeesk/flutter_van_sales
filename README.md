@@ -30,6 +30,13 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 4. **Route (optional):** use the customers' **Territory** as the route name.
 5. **Credit limits:** Customer › Credit Limit. ERPNext enforces them when the invoice is submitted.
 
+## Install on an Android phone or tablet (no PC needed)
+GitHub builds the APK automatically on every push to `main` (workflow **Build Android APK**; you can also start it from Actions › Run workflow).
+1. On the tablet, open **github.com/hafeesk/flutter_van_sales/releases** › **Latest APK** and tap `van_sales.apk`. The repo must be public for this; if it is private, download it from the workflow run's Artifacts instead.
+2. Allow *Install unknown apps* for the browser when Android asks, then install. Works on Android 6 and newer, including Android 13 tablets.
+
+The APK is signed with a debug key: fine for your own devices. Use a proper release key before publishing to Play Store.
+
 ## Build
 ```bash
 flutter create --org com.yourco --platforms android,ios .   # generates the android/ios folders
