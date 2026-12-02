@@ -294,6 +294,8 @@ class AppState extends ChangeNotifier {
       'kind': 'invoice',
       'localId': id,
       'shift': shift?['name'],
+      'on_credit': onCredit,
+      'user': user,
       'customer': cartCustomer,
       'date': today,
       'lines': cart.entries
@@ -416,6 +418,19 @@ class AppState extends ChangeNotifier {
     await LocalStore.master.delete('shift');
     notifyListeners();
     return res;
+  }
+
+  /// A saved local document (invoice/payment) by its localId.
+  Map<String, dynamic>? localDoc(String localId) {
+    final d = LocalStore.docs.get(localId);
+    return d == null ? null : LocalStore.map(d);
+  }
+
+  /// Most recent invoice saved on this phone, for "Reprint last".
+  Map<String, dynamic>? get lastInvoice {
+    final inv = localDocs.where((d) => d['kind'] == 'invoice').toList()
+      ..sort((a, b) => (b['created'] ?? '').toString().compareTo((a['created'] ?? '').toString()));
+    return inv.isEmpty ? null : inv.first;
   }
 
   Future<void> _enqueue(String id, Map<String, dynamic> doc) async {

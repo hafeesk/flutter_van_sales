@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import '../services/printer.dart';
+import 'printer_screen.dart';
 import 'shift_screens.dart';
 import 'widgets.dart';
 
@@ -48,6 +50,24 @@ class TodayScreen extends StatelessWidget {
                       Navigator.push(context, MaterialPageRoute(builder: (_) => const CloseShiftScreen()));
                       return;
                     }
+                    if (v == 'printer') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterScreen()));
+                      return;
+                    }
+                    if (v == 'reprint') {
+                      final last = s.lastInvoice;
+                      if (last == null) {
+                        toast(context, 'No invoice to reprint yet');
+                        return;
+                      }
+                      try {
+                        await PrinterService.printInvoice(s, last, copies: 1);
+                        if (context.mounted) toast(context, 'Reprinted ${s.customerName(last['customer'])}');
+                      } catch (e) {
+                        if (context.mounted) toast(context, e.toString(), error: true);
+                      }
+                      return;
+                    }
                     try {
                       await s.signOut();
                     } catch (e) {
@@ -55,6 +75,8 @@ class TodayScreen extends StatelessWidget {
                     }
                   },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
+                    PopupMenuItem(value: 'printer', child: Text('Printer')),
                     PopupMenuItem(value: 'close', child: Text('Close shift')),
                     PopupMenuItem(value: 'out', child: Text('Sign out')),
                   ],

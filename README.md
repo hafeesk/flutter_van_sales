@@ -15,6 +15,20 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Pictures:** each item shows its **Item › Image**. If it has none, it shows its **Item Group › Image**, then the nearest parent group's image, then the item's first letter. Pictures are cached on the phone, so they still show offline.
 - **Cart:** the footer shows totals and three buttons: Cart (edit quantities), On credit, and Pay (opens the Collect tab).
 
+## Printing receipts (Bluetooth thermal printer)
+1. Pair the printer in Android **Settings › Bluetooth**. Any 80mm or 58mm ESC/POS printer works, for example the Epson TM-P80II.
+2. In the app, go to **⋮ › Printer**: choose the printer, the paper width, *Print after each invoice* and the number of copies, then tap **Test print**.
+3. Each POS invoice prints automatically when you tap **On credit** or **Pay**. If the printer is off, the sale is still saved; use **⋮ › Reprint last invoice** afterwards.
+
+The receipt shows:
+- company name, VAT number and phone
+- "Tax invoice" in English and Arabic
+- invoice number (or a local number until it syncs), date, customer, salesman, van and terms
+- items, net total, VAT and total
+- a footer: set **POS Profile › Van Receipt Footer** in ERPNext; Arabic works
+
+The receipt is printed as an image, so Arabic text and any font print correctly even on cheap printers.
+
 ## Shifts (POS Opening / Closing Entry)
 - After sign-in, the driver must **open a shift**. This creates and submits a **POS Opening Entry** for the signed-in user and the van's POS Profile, with an opening amount (cash float) per payment mode. If the user already has an open shift, it is picked up automatically.
 - Every invoice and payment is linked to that shift (field `van_pos_opening_entry`). Documents made offline keep their shift.

@@ -36,7 +36,7 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           # internet + camera (barcode scanner) for release builds
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>\n    <application#' $M
           sed -i 's#android:label="van_sales"#android:label="Van Sales"#' $M
           # flutter_secure_storage needs Android 6 (API 23)+
           for G in android/app/build.gradle.kts android/app/build.gradle; do

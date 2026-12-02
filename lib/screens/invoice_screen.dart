@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import '../services/printer.dart';
 import 'scanner_screen.dart';
 import 'widgets.dart';
 
@@ -36,9 +37,18 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
   Future<void> _save(AppState s, {required bool collect}) async {
     setState(() => _busy = true);
     try {
-      await s.saveInvoice(onCredit: !collect);
+      final id = await s.saveInvoice(onCredit: !collect);
       if (!mounted) return;
       toast(context, 'Invoice saved — it syncs to ERPNext automatically');
+      if (PrinterService.autoPrint && PrinterService.isSetUp) {
+        final doc = s.localDoc(id);
+        if (doc != null) {
+          // don't block the sale if the printer is off; the driver can reprint from ⋮
+          PrinterService.printInvoice(s, doc).catchError((e) {
+            if (mounted) toast(context, 'Saved, but not printed: $e', error: true);
+          });
+        }
+      }
       if (collect) s.setTab(3);
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
