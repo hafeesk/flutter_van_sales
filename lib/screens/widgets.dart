@@ -111,3 +111,73 @@ void toast(BuildContext context, String msg, {bool error = false}) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(msg), backgroundColor: error ? Theme.of(context).colorScheme.error : null));
 }
+
+/// "1 Customer · 2 Items · 3 Review · 4 Pay" progress header used in the sale flow.
+class StepHeader extends StatelessWidget {
+  final int current; // 1..4
+  const StepHeader(this.current, {super.key});
+  static const _names = ['Customer', 'Items', 'Review', 'Pay'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: Semantics(
+        label: 'Step $current of 4',
+        child: Row(
+          children: List.generate(4, (i) {
+            final n = i + 1;
+            final done = n < current, on = n == current;
+            final bg = done ? AppColors.good : on ? AppColors.accent : const Color(0xFFE2E8F0);
+            return Expanded(
+              child: Column(children: [
+                CircleAvatar(
+                  radius: 13,
+                  backgroundColor: bg,
+                  child: Text(done ? '✓' : '$n',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: done || on ? Colors.white : AppColors.muted)),
+                ),
+                const SizedBox(height: 4),
+                Text(_names[i],
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: done ? AppColors.good : on ? AppColors.ink : AppColors.muted)),
+              ]),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+/// Coloured status chip: kind = good | warn | bad | neutral.
+class StatusChip extends StatelessWidget {
+  final String text, kind;
+  const StatusChip(this.text, this.kind, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final (fg, bg) = switch (kind) {
+      'good' => (AppColors.good, AppColors.goodBg),
+      'warn' => (AppColors.warn, AppColors.warnBg),
+      'bad' => (AppColors.bad, AppColors.badBg),
+      _ => (const Color(0xFF334155), const Color(0xFFE2E8F0)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
+    );
+  }
+}
+
+/// White panel with the sticky primary actions at the bottom of a screen.
+class BottomActions extends StatelessWidget {
+  final List<Widget> children;
+  const BottomActions({super.key, required this.children});
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x140F172A), blurRadius: 20, offset: Offset(0, -6))]),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.of(context).padding.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+}

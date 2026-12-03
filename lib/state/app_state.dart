@@ -244,6 +244,43 @@ class AppState extends ChangeNotifier {
     return (url: groupImage(item['item_group']), fromGroup: true);
   }
 
+  // ================= route helpers (friendly UI) =================
+  final Set<String> skipped = {};
+
+  /// Next customer on the route not yet visited or skipped today.
+  Map<String, dynamic>? get nextStop {
+    for (final c in customers) {
+      if (!visitedToday(c['name']) && !skipped.contains(c['name'])) return c;
+    }
+    return null;
+  }
+
+  int get visitedCount => customers.where((c) => visitedToday(c['name'])).length;
+
+  void skip(String customer) {
+    skipped.add(customer);
+    notifyListeners();
+  }
+
+  bool hasOverdue(String customer) => openFor(customer).any((r) => (r['due_date'] ?? '').toString().compareTo(today) < 0);
+
+  /// Plain-language credit status for a customer:
+  /// kind = good | warn | bad | neutral.
+  ({String label, String kind}) customerStatus(String customer) {
+    final limit = creditLimit(customer);
+    final owed = outstanding(customer);
+    if (hasOverdue(customer)) return (label: 'Overdue — collect first', kind: 'warn');
+    if (limit > 0 && owed >= limit) return (label: 'Over credit limit', kind: 'bad');
+    if (limit > 0) return (label: 'Can buy on credit', kind: 'good');
+    return (label: owed > 0 ? 'Owes ${money(owed)}' : 'No balance', kind: 'neutral');
+  }
+
+  /// Credit still available, or null when the customer has no limit set.
+  double? creditLeft(String customer) {
+    final limit = creditLimit(customer);
+    return limit > 0 ? round(limit - outstanding(customer)) : null;
+  }
+
   // ================= cart =================
   void selectCustomer(String? name) {
     cartCustomer = name;

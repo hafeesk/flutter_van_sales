@@ -4,22 +4,21 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
-import '../services/printer.dart';
+import 'sale_flow.dart';
 import 'scanner_screen.dart';
 import 'widgets.dart';
 
 /// POS-style Sales Invoice: picture grid (large / compact) or list,
 /// filtered by Item Group, with a cart footer.
-class InvoiceScreen extends StatefulWidget {
-  const InvoiceScreen({super.key});
+class ItemsStep extends StatefulWidget {
+  const ItemsStep({super.key});
   @override
-  State<InvoiceScreen> createState() => _InvoiceScreenState();
+  State<ItemsStep> createState() => _ItemsStepState();
 }
 
-class _InvoiceScreenState extends State<InvoiceScreen> {
+class _ItemsStepState extends State<ItemsStep> {
   String q = '';
   String group = 'All';
-  bool _busy = false;
 
   Future<void> _scan(AppState s) async {
     final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScannerScreen()));
@@ -31,29 +30,6 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       toast(context, 'No more ${s.item(item)?['item_name']} on the van', error: true);
     } else {
       s.addItem(item);
-    }
-  }
-
-  Future<void> _save(AppState s, {required bool collect}) async {
-    setState(() => _busy = true);
-    try {
-      final id = await s.saveInvoice(onCredit: !collect);
-      if (!mounted) return;
-      toast(context, 'Invoice saved — it syncs to ERPNext automatically');
-      if (PrinterService.autoPrint && PrinterService.isSetUp) {
-        final doc = s.localDoc(id);
-        if (doc != null) {
-          // don't block the sale if the printer is off; the driver can reprint from ⋮
-          PrinterService.printInvoice(s, doc).catchError((e) {
-            if (mounted) toast(context, 'Saved, but not printed: $e', error: true);
-          });
-        }
-      }
-      if (collect) s.setTab(3);
-    } catch (e) {
-      if (mounted) toast(context, e.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -78,32 +54,10 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
     }).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: InkWell(
-          onTap: () async {
-            final c = await pickCustomer(context);
-            if (c != null) s.selectCustomer(c);
-          },
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('POS Invoice', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            Text(cust == null ? 'Tap to choose customer' : '${cust['customer_name']} · ${s.profile['price_list'] ?? ''}',
-                style: TextStyle(fontSize: 12, color: cust == null ? AppColors.accent : AppColors.muted)),
-          ]),
-        ),
-        actions: [
-          if (cust != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Pill(
-                s.creditLimit(cust['name']) > 0 ? 'Credit ${s.money(s.creditLimit(cust['name']) - s.outstanding(cust['name']))}' : 'No limit',
-                fg: AppColors.good,
-                bg: AppColors.goodBg,
-              ),
-            ),
-        ],
-      ),
+      appBar: flowBar(context, cust == null ? 'Choose customer' : (cust['customer_name'] ?? cust['name']).toString(),
+          trailing: cust == null ? null : StatusChip(s.customerStatus(cust['name']).label, s.customerStatus(cust['name']).kind)),
       body: Column(children: [
+        const StepHeader(2),
         // ---------- search + scan + layout ----------
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -190,66 +144,24 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
                 },
         ),
       ]),
-      // ---------- totals + actions ----------
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.line))),
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            Expanded(
-              child: Text('${s.cart.length} lines · ${s.cartUnits.toStringAsFixed(0)} units · Net ${s.money(s.cartNet)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+      // ---------- running total + next step ----------
+      bottomNavigationBar: BottomActions(children: [
+        Row(children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('${s.cartUnits.toStringAsFixed(0)} items', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            Text(s.money(s.cartGrand), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: s.cart.isEmpty || cust == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReviewStep())),
+              child: const Text('Review order →'),
             ),
-            if (s.taxRate > 0) Text('Tax ${s.money(s.cartTax)}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-          ]),
-          Row(children: [
-            const Expanded(child: Text('Grand total', style: TextStyle(fontWeight: FontWeight.w600))),
-            Text('${s.money(s.cartGrand)} ${s.currency}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: s.cart.isEmpty ? null : () => _showCart(context),
-                icon: const Icon(Icons.shopping_cart_outlined, size: 18),
-                label: Text('Cart ${s.cart.length}'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: OutlinedButton(onPressed: _busy || s.cart.isEmpty ? null : () => _save(s, collect: false), child: const Text('On credit'))),
-            const SizedBox(width: 8),
-            Expanded(child: FilledButton(onPressed: _busy || s.cart.isEmpty ? null : () => _save(s, collect: true), child: const Text('Pay'))),
-          ]),
+          ),
         ]),
-      ),
+      ]),
     );
   }
-
-  void _showCart(BuildContext context) => showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => Consumer<AppState>(
-          builder: (context, s, __) => SizedBox(
-            height: MediaQuery.of(context).size.height * 0.6,
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(children: [
-                  const Expanded(child: Text('Cart', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-                  TextButton(onPressed: () => [...s.cart.keys].forEach((k) => s.setQty(k, 0)), child: const Text('Clear all')),
-                ]),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: s.cart.keys.map((code) => _ListRow(item: s.item(code) ?? {'item_code': code, 'item_name': code}, onAdd: () => _add(s, code))).toList(),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      );
 }
 
 /// Picture with item → item group fallback, cached for offline use.

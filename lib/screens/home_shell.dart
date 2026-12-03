@@ -5,11 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
-import 'collect_screen.dart';
-import 'invoice_screen.dart';
+import 'home_screen.dart';
 import 'shift_screens.dart';
-import 'stock_screen.dart';
-import 'today_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -44,22 +41,6 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     if (!s.hasShift) return const OpenShiftScreen();
-    return Scaffold(
-      body: IndexedStack(
-        index: s.tab,
-        children: const [TodayScreen(), InvoiceScreen(), StockScreen(), CollectScreen()],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: s.tab,
-        onDestinationSelected: s.setTab,
-        backgroundColor: Colors.white,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.route_outlined), label: 'Today'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Sell'),
-          NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Stock'),
-          NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'Collect'),
-        ],
-      ),
-    );
+    return const HomeScreen();
   }
 }

@@ -50,7 +50,7 @@ class _CollectScreenState extends State<CollectScreen> {
       toast(context, 'Payment of ${s.money(amount)} recorded');
       _ref.clear();
       _forCustomer = null;
-      s.setTab(0);
+      Navigator.of(context).maybePop();
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     } finally {

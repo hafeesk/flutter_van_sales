@@ -53,7 +53,7 @@ class _StockScreenState extends State<StockScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Van Stock', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const Text('Van stock', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text('Warehouse ${s.warehouse}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ]),
       ),
@@ -62,6 +62,33 @@ class _StockScreenState extends State<StockScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (low.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: AppColors.warnBg, borderRadius: BorderRadius.circular(18)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.warning_amber_rounded, color: AppColors.warn, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${low.length} ${low.length == 1 ? 'item is' : 'items are'} running low',
+                            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF78350F))),
+                        Text(low.take(3).map((i) => i['item_name']).join(', ') + (low.length > 3 ? '…' : ''),
+                            style: const TextStyle(fontSize: 14, color: Color(0xFF92400E))),
+                      ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.warn, minimumSize: const Size.fromHeight(56)),
+                    onPressed: () => _reload(s, low),
+                    child: const Text('Ask depot to refill'),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 12),
+            ],
             Row(children: [
               Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(12), child: Stat('Sold today', sold.toStringAsFixed(0), 'units')))),
               const SizedBox(width: 8),
@@ -95,7 +122,7 @@ class _StockScreenState extends State<StockScreen> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         Expanded(child: Text(i['item_name'], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
-                        Text(qty.toStringAsFixed(0), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: isLow ? AppColors.warn : AppColors.ink)),
+                        Text(qty.toStringAsFixed(0), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: isLow ? AppColors.warn : AppColors.ink)),
                       ]),
                       const SizedBox(height: 6),
                       ClipRRect(
@@ -115,15 +142,6 @@ class _StockScreenState extends State<StockScreen> {
               ),
             ),
           ],
-        ),
-      ),
-      bottomNavigationBar: Container(
-        color: Colors.white,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: FilledButton.icon(
-          onPressed: low.isEmpty ? null : () => _reload(s, low),
-          icon: const Icon(Icons.local_shipping_outlined),
-          label: Text(low.isEmpty ? 'No low items' : 'Request reload (${low.length} items)'),
         ),
       ),
     );

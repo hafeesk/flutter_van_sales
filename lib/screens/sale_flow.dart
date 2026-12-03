@@ -1,0 +1,625 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../main.dart';
+import '../services/printer.dart';
+import '../state/app_state.dart';
+import 'invoice_screen.dart';
+import 'widgets.dart';
+
+/// Starts a sale. With [customer] it skips step 1 and opens the item grid.
+void startSale(BuildContext context, {String? customer}) {
+  final s = context.read<AppState>();
+  if (customer != null) {
+    if (s.cartCustomer != customer) s.cart.clear();
+    s.selectCustomer(customer);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
+  } else {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerStep()));
+  }
+}
+
+PreferredSizeWidget flowBar(BuildContext context, String title, {Widget? trailing}) => AppBar(
+      backgroundColor: Colors.white,
+      toolbarHeight: 64,
+      title: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+      actions: [if (trailing != null) Padding(padding: const EdgeInsets.only(right: 12), child: trailing)],
+    );
+
+// ============================================================ 1 · Customer
+class CustomerStep extends StatefulWidget {
+  const CustomerStep({super.key});
+  @override
+  State<CustomerStep> createState() => _CustomerStepState();
+}
+
+class _CustomerStepState extends State<CustomerStep> {
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    bool match(Map<String, dynamic> c) =>
+        q.isEmpty || '${c['customer_name']} ${c['name']} ${c['mobile_no'] ?? ''}'.toLowerCase().contains(q.toLowerCase());
+    final route = s.customers.where((c) => !s.visitedToday(c['name']) && match(c)).take(q.isEmpty ? 3 : 50).toList();
+    final others = q.isEmpty ? s.customers.where((c) => !route.contains(c)).toList() : <Map<String, dynamic>>[];
+
+    return Scaffold(
+      appBar: flowBar(context, 'New sale'),
+      body: Column(children: [
+        const StepHeader(1),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('Who are you selling to?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Shop name or phone'),
+              style: const TextStyle(fontSize: 16),
+              onChanged: (v) => setState(() => q = v),
+            ),
+            const SizedBox(height: 16),
+            if (route.isNotEmpty) _label(q.isEmpty ? 'NEXT ON YOUR ROUTE' : 'MATCHES'),
+            ...route.map((c) => _row(context, s, c)),
+            if (others.isNotEmpty) _label('OTHER CUSTOMERS'),
+            ...others.map((c) => _row(context, s, c)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _label(String t) => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.muted, letterSpacing: .5)),
+      );
+
+  Widget _row(BuildContext context, AppState s, Map<String, dynamic> c) {
+    final st = s.customerStatus(c['name']);
+    final owed = s.outstanding(c['name']);
+    final name = (c['customer_name'] ?? c['name']).toString();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            if (s.cartCustomer != c['name']) s.cart.clear();
+            s.selectCustomer(c['name']);
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: const Color(0xFFE0E7FF),
+                child: Text(name.split(' ').take(2).map((w) => w.isEmpty ? '' : w[0]).join().toUpperCase(),
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF3730A3))),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(owed > 0 ? 'Owes ${s.money(owed)}' : (c['mobile_no'] ?? 'Nothing owed'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                ]),
+              ),
+              StatusChip(st.label, st.kind),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================ 3 · Review
+class ReviewStep extends StatelessWidget {
+  const ReviewStep({super.key});
+
+  Future<void> _credit(BuildContext context, AppState s) async {
+    try {
+      final id = await s.saveInvoice(onCredit: true);
+      if (!context.mounted) return;
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => SaleDone(invoiceId: id)), (r) => r.isFirst);
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final cust = s.cartCustomer!;
+    final left = s.creditLeft(cust);
+    final creditOk = left == null || left >= s.cartGrand;
+    final creditText = left == null ? 'No credit limit set' : creditOk ? '${s.money(left)} credit left' : 'Not enough credit (${s.money(left)} left)';
+
+    return Scaffold(
+      appBar: flowBar(context, s.customerName(cust)),
+      body: Column(children: [
+        const StepHeader(3),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            Row(children: [
+              const Expanded(child: Text('Check the order', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('+ Add more', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+            ]),
+            const SizedBox(height: 8),
+            if (s.cart.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No items yet', style: TextStyle(color: AppColors.muted)))),
+            ...s.cart.keys.map((code) {
+              final it = s.item(code) ?? {'item_code': code, 'item_name': code};
+              final qty = s.cart[code]!;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Dismissible(
+                  key: ValueKey(code),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 20),
+                    decoration: BoxDecoration(color: AppColors.badBg, borderRadius: BorderRadius.circular(16)),
+                    child: const Text('Remove', style: TextStyle(color: AppColors.bad, fontWeight: FontWeight.w700)),
+                  ),
+                  onDismissed: (_) => s.setQty(code, 0),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                    child: Row(children: [
+                      ItemPicture(item: it, width: 56, height: 56, radius: BorderRadius.circular(12)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(it['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                          Text.rich(TextSpan(style: const TextStyle(fontSize: 13, color: AppColors.muted), children: [
+                            TextSpan(text: '${s.money(s.priceOf(code))} each · '),
+                            TextSpan(text: s.money(qty * s.priceOf(code)), style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
+                          ])),
+                        ]),
+                      ),
+                      _BigStepper(code: code),
+                    ]),
+                  ),
+                ),
+              );
+            }),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                _sum('Items', s.money(s.cartNet)),
+                if (s.taxRate > 0) _sum('VAT ${s.taxRate.toStringAsFixed(s.taxRate % 1 == 0 ? 0 : 2)}%', s.money(s.cartTax)),
+                const Divider(height: 20),
+                Row(children: [
+                  const Expanded(child: Text('Total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                  Text('${s.money(s.cartGrand)} ', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                  Text(s.currency, style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+      bottomNavigationBar: BottomActions(children: [
+        const Text('How will they pay?', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: s.cart.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PayStep())),
+          child: const Text('Pays now'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(64)),
+          onPressed: s.cart.isEmpty || !creditOk ? null : () => _credit(context, s),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Add to their account'),
+            Text(creditText, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: creditOk ? AppColors.good : AppColors.bad)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _sum(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(child: Text(k, style: const TextStyle(fontSize: 15, color: AppColors.muted))),
+          Text(v, style: const TextStyle(fontSize: 15, color: AppColors.muted)),
+        ]),
+      );
+}
+
+class _BigStepper extends StatelessWidget {
+  final String code;
+  const _BigStepper({required this.code});
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final qty = s.cart[code] ?? 0;
+    return Container(
+      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(width: 48, height: 48, child: IconButton(tooltip: 'Less', onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove))),
+        SizedBox(width: 28, child: Text(qty.toStringAsFixed(0), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+        SizedBox(
+          width: 48,
+          height: 48,
+          child: IconButton(
+            tooltip: 'More',
+            onPressed: qty < s.onVan(code) ? () => s.addItem(code) : null,
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+// ============================================================ 4 · Pay
+class PayStep extends StatefulWidget {
+  const PayStep({super.key});
+  @override
+  State<PayStep> createState() => _PayStepState();
+}
+
+class _PayStepState extends State<PayStep> {
+  String? mode;
+  final _received = TextEditingController();
+  final _ref = TextEditingController();
+  bool _busy = false;
+
+  bool _isCash(AppState s, String m) {
+    final row = (s.profile['modes'] as List? ?? []).cast<Map>().firstWhere((r) => r['mode'] == m, orElse: () => {});
+    return (row['type'] ?? '') == 'Cash' || m.toLowerCase().contains('cash');
+  }
+
+  IconData _icon(String m) {
+    final l = m.toLowerCase();
+    if (l.contains('card') || l.contains('visa') || l.contains('bank')) return Icons.credit_card;
+    if (l.contains('cheque') || l.contains('check')) return Icons.receipt_long;
+    return Icons.payments_outlined;
+  }
+
+  Future<void> _confirm(AppState s, double due, double received) async {
+    setState(() => _busy = true);
+    try {
+      final customer = s.cartCustomer!;
+      final id = await s.saveInvoice(onCredit: false);
+      final grand = (s.localDoc(id)?['grand'] as num?)?.toDouble() ?? due;
+      await s.savePayment(
+        customer: customer,
+        mode: mode!,
+        amount: grand,
+        allocations: [
+          {'ref': 'local:$id', 'amount': grand},
+        ],
+        referenceNo: _ref.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => SaleDone(invoiceId: id, paidMode: mode, received: received, change: received > grand ? s.round(received - grand) : 0)),
+        (r) => r.isFirst,
+      );
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final modes = (s.profile['modes'] as List? ?? []).map((m) => m['mode'].toString()).toList();
+    mode ??= modes.isNotEmpty ? modes.first : null;
+    final due = s.cartGrand;
+    final cash = mode != null && _isCash(s, mode!);
+    final received = cash ? (double.tryParse(_received.text.trim()) ?? due) : due;
+    final change = s.round(received - due);
+    final enough = !cash || received + 0.0005 >= due;
+    final quick = <double>{due, ...[5.0, 10.0, 20.0, 50.0].where((v) => v > due)}.take(4).toList();
+
+    return Scaffold(
+      appBar: flowBar(context, s.customerName(s.cartCustomer)),
+      body: Column(children: [
+        const StepHeader(4),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            Center(
+              child: Column(children: [
+                const Text('To pay', style: TextStyle(fontSize: 14, color: AppColors.muted)),
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: s.money(due), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                  TextSpan(text: ' ${s.currency}', style: const TextStyle(fontSize: 18, color: AppColors.muted)),
+                ])),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: modes
+                  .map((m) => Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: _ModeCard(label: m, icon: _icon(m), selected: m == mode, onTap: () => setState(() => mode = m)),
+                        ),
+                      ))
+                  .toList(),
+            ),
+            const SizedBox(height: 16),
+            if (cash)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('Cash received', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _received,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                    decoration: InputDecoration(hintText: s.money(due), suffixText: s.currency),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: quick
+                        .map((v) => Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), padding: EdgeInsets.zero),
+                                  onPressed: () => setState(() => _received.text = s.money(v)),
+                                  child: Text(v == due ? 'Exact' : v.toStringAsFixed(0)),
+                                ),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(color: enough ? AppColors.goodBg : AppColors.badBg, borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(enough ? 'Give change' : 'Still to pay',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: enough ? const Color(0xFF065F46) : AppColors.bad)),
+                      ),
+                      Text(s.money(change.abs()), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: enough ? const Color(0xFF065F46) : AppColors.bad)),
+                    ]),
+                  ),
+                ]),
+              )
+            else
+              TextField(controller: _ref, decoration: InputDecoration(labelText: '${mode ?? ''} reference / cheque no. (optional)')),
+            const SizedBox(height: 12),
+            if (s.outstanding(s.cartCustomer!) > 0)
+              Text('Old balance ${s.money(s.outstanding(s.cartCustomer!))} can be collected after this sale.',
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+          ]),
+        ),
+      ]),
+      bottomNavigationBar: BottomActions(children: [
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.good),
+          onPressed: _busy || mode == null || !enough ? null : () => _confirm(s, due, received),
+          child: _busy
+              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+              : Text('✓ Confirm ${s.money(due)} paid'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _ModeCard extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ModeCard({required this.label, required this.icon, required this.selected, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? AppColors.accentBg : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: selected ? AppColors.accent : AppColors.line, width: selected ? 3 : 2),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: SizedBox(
+              height: 84,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 26, color: selected ? const Color(0xFF1D4ED8) : AppColors.ink),
+                const SizedBox(height: 6),
+                Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: selected ? const Color(0xFF1D4ED8) : AppColors.ink)),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+// ============================================================ Sale complete
+class SaleDone extends StatefulWidget {
+  final String invoiceId;
+  final String? paidMode;
+  final double received, change;
+  const SaleDone({super.key, required this.invoiceId, this.paidMode, this.received = 0, this.change = 0});
+  @override
+  State<SaleDone> createState() => _SaleDoneState();
+}
+
+class _SaleDoneState extends State<SaleDone> {
+  String _print = 'idle'; // idle | printing | printed | failed | off
+  String? _printError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (PrinterService.autoPrint && PrinterService.isSetUp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _doPrint());
+    } else {
+      _print = PrinterService.isSetUp ? 'idle' : 'off';
+    }
+  }
+
+  Future<void> _doPrint({int? copies}) async {
+    final s = context.read<AppState>();
+    final doc = s.localDoc(widget.invoiceId);
+    if (doc == null) return;
+    setState(() => _print = 'printing');
+    try {
+      await PrinterService.printInvoice(s, doc, copies: copies);
+      if (mounted) setState(() => _print = 'printed');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _print = 'failed';
+          _printError = e.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _send(AppState s, Map<String, dynamic> doc) async {
+    final phone = (s.customer(doc['customer'])?['mobile_no'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+    final lines = (doc['lines'] as List).map((e) => Map<String, dynamic>.from(e as Map));
+    final text = StringBuffer()
+      ..writeln(s.company)
+      ..writeln('Invoice for ${s.customerName(doc['customer'])} · ${doc['date']}')
+      ..writeln();
+    for (final l in lines) {
+      text.writeln('${l['item_name']}  ${(l['qty'] as num).toStringAsFixed(0)} x ${s.money(l['rate'] as num)} = ${s.money(l['amount'] as num)}');
+    }
+    text
+      ..writeln()
+      ..writeln('Total: ${s.money(doc['grand'] as num)} ${s.currency}')
+      ..writeln('Thank you · شكراً لتعاملكم معنا');
+    final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text.toString())}');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
+      toast(context, 'WhatsApp is not available on this device', error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final doc = s.localDoc(widget.invoiceId);
+    if (doc == null) return const Scaffold(body: Center(child: Text('Invoice not found')));
+    final next = s.nextStop;
+    final paid = widget.paidMode != null;
+    final (pTitle, pSub) = switch (_print) {
+      'printing' => ('Printing receipt…', PrinterService.name),
+      'printed' => ('Receipt printed ✓', '${PrinterService.name} · ${PrinterService.copies} ${PrinterService.copies == 1 ? 'copy' : 'copies'}'),
+      'failed' => ('Not printed', _printError ?? 'Check the printer'),
+      'off' => ('No printer set up', 'Menu › Printer'),
+      _ => ('Print receipt', PrinterService.name),
+    };
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(24, 40, 24, 16), children: [
+          Center(
+            child: Container(
+              width: 104,
+              height: 104,
+              decoration: const BoxDecoration(color: AppColors.goodBg, shape: BoxShape.circle),
+              child: const Icon(Icons.check_rounded, size: 64, color: AppColors.good),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Sale complete', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(style: const TextStyle(fontSize: 16, color: AppColors.muted, height: 1.5), children: [
+              TextSpan(text: '${s.customerName(doc['customer'])} ${paid ? 'paid' : 'owes'} '),
+              TextSpan(text: '${s.money(doc['grand'] as num)} ${s.currency}', style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
+              TextSpan(text: paid ? ' by ${widget.paidMode}.' : ' (added to their account).'),
+              if (widget.change > 0) TextSpan(text: '\nChange given: ${s.money(widget.change)}'),
+            ]),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          _actionCard(
+            icon: Icons.print_outlined,
+            title: pTitle,
+            subtitle: pSub,
+            titleColor: _print == 'failed' ? AppColors.bad : AppColors.ink,
+            button: _print == 'printing'
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
+                : OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    onPressed: _print == 'off' ? null : () => _doPrint(copies: _print == 'printed' ? 1 : null),
+                    child: Text(_print == 'printed' ? 'Print again' : _print == 'failed' ? 'Try again' : 'Print'),
+                  ),
+          ),
+          const SizedBox(height: 12),
+          _actionCard(
+            icon: Icons.chat_outlined,
+            title: 'Send receipt',
+            subtitle: 'WhatsApp ${s.customer(doc['customer'])?['mobile_no'] ?? ''}',
+            button: OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
+              onPressed: () => _send(s, doc),
+              child: const Text('Send'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text('Saved on the phone · goes to ERPNext automatically', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.muted)),
+        ]),
+      ),
+      bottomNavigationBar: BottomActions(children: [
+        if (next != null)
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(68)),
+            onPressed: () {
+              s.cart.clear();
+              s.selectCustomer(next['name']);
+              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
+            },
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Next customer →'),
+              Text(next['customer_name'] ?? next['name'], style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Back to home', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _actionCard({required IconData icon, required String title, required String subtitle, required Widget button, Color titleColor = AppColors.ink}) =>
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+        child: Row(children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
+            child: Icon(icon, color: AppColors.ink),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: titleColor)),
+              Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            ]),
+          ),
+          button,
+        ]),
+      );
+}

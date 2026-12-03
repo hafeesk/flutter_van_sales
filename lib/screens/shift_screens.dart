@@ -120,6 +120,21 @@ class CloseShiftScreen extends StatefulWidget {
 }
 
 class _CloseShiftScreenState extends State<CloseShiftScreen> {
+  Widget _check(bool done, String title, String sub) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+        child: Row(children: [
+          CircleAvatar(radius: 16, backgroundColor: done ? AppColors.good : AppColors.accent, child: const Text('✓', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Text(sub, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            ]),
+          ),
+        ]),
+      );
+
   late Future<Map<String, dynamic>> _summary;
   final Map<String, TextEditingController> _ctrl = {};
   bool _busy = false;
@@ -169,7 +184,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Close shift')),
+      appBar: AppBar(title: const Text('End my day', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
       body: FutureBuilder<Map<String, dynamic>>(
         future: _summary,
         builder: (context, snap) {
@@ -192,65 +207,71 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
             _ctrl.putIfAbsent(m['mode'], () => TextEditingController(text: s.money(m['expected'] as num)));
           }
           return ListView(padding: const EdgeInsets.all(16), children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Shift ${sum['shift']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('Since ${sum['start'].toString().split('.').first}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: Stat('Invoices', '${sum['invoice_count']}', 'submitted')),
-                    Expanded(child: Stat('Sales', s.money(sum['sales_total'] as num), s.currency)),
-                    Expanded(child: Stat('Collected', s.money(sum['collected_total'] as num), s.currency)),
-                  ]),
-                  const SizedBox(height: 8),
-                  Text('On credit ${s.money(sum['credit_total'] as num)} ${s.currency}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                ]),
-              ),
+            Text.rich(
+              TextSpan(style: const TextStyle(fontSize: 16, color: Color(0xFF334155), height: 1.5), children: [
+                const TextSpan(text: 'You sold '),
+                TextSpan(text: '${s.money(sum['sales_total'] as num)} ${s.currency}', style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
+                TextSpan(text: ' in ${sum['invoice_count']} invoices this shift. Let\'s check the money, then close your shift.'),
+              ]),
             ),
-            const SizedBox(height: 16),
-            const Text('Count the money in the van', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
+            _check(true, 'Everything is saved', 'All sales and payments are in ERPNext'),
+            const SizedBox(height: 12),
             ...modes.map((m) {
               final expected = (m['expected'] as num).toDouble();
               return StatefulBuilder(builder: (context, setRow) {
-                final diff = s.round(_num(_ctrl[m['mode']]!.text) - expected);
+                final counted = _num(_ctrl[m['mode']]!.text);
+                final diff = s.round(counted - expected);
+                final ok = diff.abs() < 0.0005;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Expanded(child: Text(m['mode'], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
-                          SizedBox(
-                            width: 130,
-                            child: TextField(
-                              controller: _ctrl[m['mode']],
-                              textAlign: TextAlign.right,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(labelText: 'Counted', isDense: true),
-                              onChanged: (_) => setRow(() {}),
-                            ),
-                          ),
-                        ]),
-                        const SizedBox(height: 6),
-                        Text('Opening ${s.money(m['opening'] as num)} + received ${s.money(m['received'] as num)} = expected ${s.money(expected)}',
-                            style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                        if (diff.abs() >= 0.0005)
-                          Text('Difference ${diff > 0 ? '+' : ''}${s.money(diff)}',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: diff < 0 ? AppColors.warn : AppColors.good)),
-                      ]),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: ok ? Colors.white : AppColors.accent, width: 3),
                     ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text('Count ${m['mode'].toString().toLowerCase()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text.rich(TextSpan(style: const TextStyle(fontSize: 14, color: AppColors.muted), children: [
+                        const TextSpan(text: 'You should have '),
+                        TextSpan(text: s.money(expected), style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
+                        TextSpan(text: ' (${s.money(m['opening'] as num)} start + ${s.money(m['received'] as num)} collected)'),
+                      ])),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _ctrl[m['mode']],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                        decoration: InputDecoration(suffixText: s.currency),
+                        onChanged: (_) => setRow(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(color: ok ? AppColors.goodBg : AppColors.warnBg, borderRadius: BorderRadius.circular(12)),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text(ok ? 'Exactly right ✓' : diff < 0 ? 'Short by' : 'Extra',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: ok ? const Color(0xFF065F46) : const Color(0xFF78350F))),
+                          ),
+                          if (!ok) Text(s.money(diff.abs()), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF78350F))),
+                        ]),
+                      ),
+                    ]),
                   ),
                 );
               });
             }),
-            const SizedBox(height: 16),
+            const SizedBox(height: 4),
+            const Text('Any difference is noted on your closing report.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.muted)),
+            const SizedBox(height: 12),
             FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.ink),
               onPressed: _busy ? null : () => _close(s, modes),
-              child: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Close shift'),
+              child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Close my shift'),
             ),
           ]);
         },

@@ -9,7 +9,16 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Push:** the offline queue goes up in order with `van_sales.api.push`. It creates and submits Sales Invoices (update stock), Payment Entries and Material Requests. A `van_sales_id` field on each document means a retried sync never creates duplicates.
 - Sync runs on launch, every 5 minutes, when the network returns, and on pull-to-refresh. A document the server rejects shows under **Needs attention** on the Today screen.
 
-## POS screen (Sell tab)
+## How a sale works (friendly flow)
+- **Home** shows the next shop on the route with one big **Start sale** button, today's progress, and four tiles: New sale, Collect money, Van stock, End my day.
+- **A sale is 4 steps:** 1 Customer → 2 Items → 3 Review → 4 Pay.
+  - Customers show plain-language status: *Can buy on credit*, *Overdue — collect first*, *Over credit limit*.
+  - On Review, the driver chooses **Pays now** or **Add to their account**. The credit option is blocked when the customer has no credit left.
+  - On Pay, the driver chooses Cash, Card or Cheque. For cash, quick-amount buttons show the change to give.
+- **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
+- **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
+
+## Item selection (step 2)
 - **Three layouts:** large grid, compact grid and list, switched with the icons next to the search box. The phone remembers each driver's choice.
 - **Filtering:** item group chips (with the group's picture and an item count), plus search and barcode scan.
 - **Pictures:** each item shows its **Item › Image**. If it has none, it shows its **Item Group › Image**, then the nearest parent group's image, then the item's first letter. Pictures are cached on the phone, so they still show offline.
