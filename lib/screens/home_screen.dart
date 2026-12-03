@@ -6,6 +6,7 @@ import '../main.dart';
 import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
+import 'invoices_screen.dart';
 import 'printer_screen.dart';
 import 'sale_flow.dart';
 import 'shift_screens.dart';
@@ -19,6 +20,8 @@ class HomeScreen extends StatelessWidget {
 
   Future<void> _menu(BuildContext context, AppState s, String v) async {
     switch (v) {
+      case 'invoices':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const InvoicesScreen()));
       case 'route':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteScreen()));
       case 'printer':
@@ -80,6 +83,7 @@ class HomeScreen extends StatelessWidget {
                   tooltip: 'More',
                   onSelected: (v) => _menu(context, s, v),
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'invoices', child: Text('Invoices')),
                     PopupMenuItem(value: 'route', child: Text('Full route list')),
                     PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
                     PopupMenuItem(value: 'printer', child: Text('Printer')),
@@ -120,6 +124,34 @@ class HomeScreen extends StatelessWidget {
                       ]),
                     ),
                   )),
+              // ---------- changes made in ERPNext ----------
+              if (s.unseenNotices > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Material(
+                    color: AppColors.accentBg,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const InvoicesScreen(initialFilter: 'changed'))),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(children: [
+                          const Icon(Icons.sync_alt, color: AppColors.accent),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${s.unseenNotices} invoice ${s.unseenNotices == 1 ? 'update' : 'updates'} from ERPNext',
+                                  style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8))),
+                              Text(s.notices.last['text'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                            ]),
+                          ),
+                          const Icon(Icons.chevron_right, color: AppColors.accent),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
               // ---------- next stop ----------
               Container(
                 padding: const EdgeInsets.all(18),

@@ -135,7 +135,10 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
     if ((p['company_tax_id'] ?? '').toString().isNotEmpty) RText('VATIN ${p['company_tax_id']}', scale: 0.9),
     if ((p['company_phone'] ?? '').toString().isNotEmpty) RText('Tel ${p['company_phone']}', scale: 0.9),
     RGap(0.4),
-    RText('TAX INVOICE  ·  فاتورة ضريبية', bold: true, scale: 1.1),
+    doc['is_return'] == true
+        ? RText('CREDIT NOTE  ·  إشعار دائن', bold: true, scale: 1.1)
+        : RText('TAX INVOICE  ·  فاتورة ضريبية', bold: true, scale: 1.1),
+    if (doc['erp_status'] == 'Cancelled') RText('*** CANCELLED ***', bold: true),
     RRule(),
     RRow('Invoice', number),
     RRow('Date', DateFormat('dd-MM-yyyy HH:mm').format(created)),

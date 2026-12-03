@@ -33,6 +33,8 @@ class AppState extends ChangeNotifier {
   Map<String, double> binQty = {};
   List<Map<String, dynamic>> openInvoices = [];
   Map<String, dynamic>? shift; // open POS Opening Entry of this user
+  Map<String, dynamic> erpInvoices = {}; // name -> Sales Invoice as ERPNext has it now
+  List<Map<String, dynamic>> notices = []; // invoice changes made in ERPNext
   DateTime? lastSync;
 
   // ---------- ui / sync state ----------
@@ -68,6 +70,8 @@ class AppState extends ChangeNotifier {
     barcodes = Map<String, String>.from((m.get('barcodes') ?? {}) as Map);
     binQty = Map<String, double>.from((m.get('bin') ?? {}) as Map);
     openInvoices = LocalStore.list(m.get('open_invoices'));
+    erpInvoices = LocalStore.map(m.get('erp_invoices'));
+    notices = LocalStore.list(m.get('erp_notices'));
     final sh = m.get('shift');
     shift = sh == null ? null : LocalStore.map(sh);
     final ls = m.get('last_sync');
@@ -212,7 +216,7 @@ class AppState extends ChangeNotifier {
 
   // ---------- today ----------
   List<Map<String, dynamic>> get todayDocs => localDocs.where((d) => d['date'] == today).toList();
-  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice').fold(0.0, (a, d) => a + (d['grand'] as num)));
+  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').fold(0.0, (a, d) => a + (d['grand'] as num)));
   double get collectedToday => round(todayDocs.where((d) => d['kind'] == 'payment').fold(0.0, (a, d) => a + (d['amount'] as num)));
   bool visitedToday(String customer) => todayDocs.any((d) => d['customer'] == customer);
 
@@ -483,7 +487,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await _pushQueue();
+      String? changesError;
+      try {
+        await _pullChanges();
+      } catch (e) {
+        changesError = 'Invoice updates: $e'; // don't block the rest of the sync
+      }
       await _pullMasters();
+      syncError = changesError;
     } catch (e) {
       syncError = e.toString();
     } finally {
@@ -522,6 +533,173 @@ class AppState extends ChangeNotifier {
       }
     }
     if (firstError != null) throw ErpException(firstError);
+  }
+
+  // ================= invoice changes from ERPNext =================
+  int get unseenNotices => notices.where((n) => n['seen'] != true).length;
+
+  Future<void> markNoticesSeen() async {
+    for (final n in notices) {
+      n['seen'] = true;
+    }
+    await LocalStore.master.put('erp_notices', notices);
+    notifyListeners();
+  }
+
+  Map<String, dynamic>? _localByName(String? name) {
+    if (name == null || name.isEmpty) return null;
+    for (final d in localDocs) {
+      if (d['kind'] == 'invoice' && (d['name'] == name || d['amended_from_name'] == name)) return d;
+    }
+    return null;
+  }
+
+  static String _linesKey(List lines) =>
+      lines.map((l) => '${l['item_code']}|${(l['qty'] as num).toDouble()}|${(l['rate'] as num).toDouble()}').join(';');
+
+  /// Copies ERPNext's current version onto the phone's copy of a van invoice.
+  /// Returns a description when something meaningful changed, else null.
+  String? _applyServer(Map<String, dynamic> d, Map<String, dynamic> inv) {
+    final items = (inv['items'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final known = d['server_modified'] != null;
+    String? what;
+    if (inv['docstatus'] == 2 && d['erp_status'] != 'Cancelled') {
+      what = 'Cancelled in ERPNext';
+    } else if (known && d['server_modified'] != inv['modified']) {
+      final oldGrand = (d['grand'] as num).toDouble(), newGrand = (inv['grand_total'] as num).toDouble();
+      if ((oldGrand - newGrand).abs() >= 0.0005) {
+        what = 'Amount changed in ERPNext: ${money(oldGrand)} → ${money(newGrand)}';
+      } else if (items.isNotEmpty && _linesKey(items) != _linesKey(d['lines'] as List)) {
+        what = 'Items changed in ERPNext';
+      }
+    }
+    d
+      ..['name'] = inv['name']
+      ..['grand'] = (inv['grand_total'] as num).toDouble()
+      ..['net'] = (inv['net_total'] as num).toDouble()
+      ..['tax'] = ((inv['total_taxes_and_charges'] ?? 0) as num).toDouble()
+      ..['outstanding'] = ((inv['outstanding_amount'] ?? 0) as num).toDouble()
+      ..['erp_status'] = inv['docstatus'] == 2 ? 'Cancelled' : inv['status']
+      ..['server_modified'] = inv['modified'];
+    if (items.isNotEmpty && inv['docstatus'] != 2) d['lines'] = items;
+    if (what != null) d['changed_note'] = what;
+    return what;
+  }
+
+  /// Pulls Sales Invoices created/changed in ERPNext since the last sync.
+  Future<void> _pullChanges() async {
+    final m = LocalStore.master;
+    final cursor = m.get('inv_cursor') as String?;
+    final firstRun = cursor == null;
+    final res = Map<String, dynamic>.from(await client.call('van_sales.api.changes', {
+      'pos_profile': posProfile,
+      if (cursor != null) 'since': cursor,
+      if (territory.isNotEmpty) 'territory': territory,
+    }) as Map);
+    final all = Map<String, dynamic>.from(erpInvoices);
+    final list = List<Map<String, dynamic>>.from(notices);
+    void note(Map<String, dynamic> inv, String text) {
+      if (firstRun) return;
+      list.add({'at': DateTime.now().toIso8601String(), 'invoice': inv['name'], 'customer': inv['customer'], 'text': text, 'seen': false});
+    }
+
+    for (final raw in res['invoices'] as List) {
+      final inv = Map<String, dynamic>.from(raw as Map);
+      final prev = all[inv['name']] == null ? null : Map<String, dynamic>.from(all[inv['name']] as Map);
+      all[inv['name']] = inv;
+
+      // 1. invoice made on this phone (or its amendment made in ERPNext)
+      final localId = (inv['van_sales_id'] ?? '').toString();
+      var local = localId.isNotEmpty ? localDoc(localId) : null;
+      if (local == null && (inv['amended_from'] ?? '').toString().isNotEmpty) {
+        local = _localByName(inv['amended_from']);
+        if (local != null && inv['docstatus'] == 1) {
+          local['amended_from_name'] = inv['amended_from'];
+          local['server_modified'] = null; // treat the amendment as a fresh version
+          _applyServer(local, inv);
+          local['changed_note'] = 'Amended in ERPNext: ${inv['amended_from']} → ${inv['name']}';
+          note(inv, local['changed_note']);
+          await LocalStore.docs.put(local['localId'], local);
+          continue;
+        }
+      }
+      if (local != null) {
+        final what = _applyServer(local, inv);
+        if (what != null) note(inv, what);
+        await LocalStore.docs.put(local['localId'], local);
+        continue;
+      }
+
+      // 2. invoice made directly in ERPNext
+      if (prev == null && inv['docstatus'] == 1) {
+        note(inv, inv['is_return'] == 1 ? 'Return / credit note created in ERPNext' : 'New invoice created in ERPNext');
+      } else if (prev != null && prev['docstatus'] == 1 && inv['docstatus'] == 2) {
+        note(inv, 'Cancelled in ERPNext');
+      } else if (prev != null && ((prev['grand_total'] as num) - (inv['grand_total'] as num)).abs() >= 0.0005) {
+        note(inv, 'Amount changed in ERPNext: ${money(prev['grand_total'] as num)} → ${money(inv['grand_total'] as num)}');
+      }
+    }
+
+    // keep ~45 days and the last 50 notices
+    final cutoff = _day.format(DateTime.now().subtract(const Duration(days: 45)));
+    all.removeWhere((_, v) => ((v as Map)['posting_date'] ?? '').toString().compareTo(cutoff) < 0);
+    final trimmed = list.length > 50 ? list.sublist(list.length - 50) : list;
+    await m.putAll({'erp_invoices': all, 'erp_notices': trimmed, 'inv_cursor': res['cursor']});
+    erpInvoices = all;
+    notices = trimmed;
+  }
+
+  /// Every invoice for the Invoices screen: made on this phone + made in ERPNext.
+  List<Map<String, dynamic>> get allInvoices {
+    final out = <Map<String, dynamic>>[];
+    final linked = <String>{};
+    for (final d in localDocs.where((d) => d['kind'] == 'invoice')) {
+      if (d['name'] != null) linked.add(d['name'].toString());
+      if (d['amended_from_name'] != null) linked.add(d['amended_from_name'].toString());
+      out.add({...d, 'source': 'van'});
+    }
+    for (final v in erpInvoices.values) {
+      final inv = Map<String, dynamic>.from(v as Map);
+      if (linked.contains(inv['name']) || (inv['van_sales_id'] ?? '').toString().isNotEmpty) continue;
+      out.add(erpToDoc(inv));
+    }
+    out.sort((a, b) => (b['created'] ?? '').toString().compareTo((a['created'] ?? '').toString()));
+    return out;
+  }
+
+  /// Shapes an ERPNext invoice like a local invoice doc (for list + printing).
+  Map<String, dynamic> erpToDoc(Map<String, dynamic> inv) => {
+        'kind': 'invoice',
+        'source': 'erpnext',
+        'localId': inv['name'],
+        'name': inv['name'],
+        'customer': inv['customer'],
+        'date': inv['posting_date'],
+        'created': '${inv['posting_date']}T${(inv['posting_time'] ?? '00:00:00').toString().split('.').first}',
+        'lines': inv['items'] ?? [],
+        'net': (inv['net_total'] as num).toDouble(),
+        'tax': ((inv['total_taxes_and_charges'] ?? 0) as num).toDouble(),
+        'grand': (inv['grand_total'] as num).toDouble(),
+        'outstanding': ((inv['outstanding_amount'] ?? 0) as num).toDouble(),
+        'on_credit': ((inv['outstanding_amount'] ?? 0) as num) > 0,
+        'is_return': inv['is_return'] == 1,
+        'erp_status': inv['docstatus'] == 2 ? 'Cancelled' : inv['status'],
+        'status': 'synced',
+        'user': inv['owner'],
+      };
+
+  /// Plain-language status for an invoice row.
+  ({String label, String kind}) invoiceStatus(Map<String, dynamic> d) {
+    if (d['status'] == 'error') return (label: 'Refused by ERPNext', kind: 'bad');
+    if (d['status'] != 'synced') return (label: 'Waiting to sync', kind: 'warn');
+    final st = (d['erp_status'] ?? '').toString();
+    if (st == 'Cancelled') return (label: 'Cancelled', kind: 'bad');
+    if (d['is_return'] == true || st == 'Return' || st == 'Credit Note Issued') return (label: st == 'Credit Note Issued' ? 'Returned' : 'Return', kind: 'neutral');
+    final out = (d['outstanding'] as num?)?.toDouble();
+    if (out == null) return (label: 'Saved', kind: 'good');
+    if (out <= 0.0005) return (label: 'Paid', kind: 'good');
+    if (out < (d['grand'] as num).toDouble() - 0.0005) return (label: 'Partly paid', kind: 'warn');
+    return (label: st == 'Overdue' ? 'Overdue' : 'Unpaid', kind: st == 'Overdue' ? 'warn' : 'neutral');
   }
 
   Future<void> _pullMasters() async {

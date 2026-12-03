@@ -18,6 +18,13 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## Changes made in ERPNext
+Every sync asks ERPNext which Sales Invoices were created or changed since the last check (`van_sales.api.changes`).
+- **Invoices made in the van** keep their phone copy in step with ERPNext: number, items, totals, paid or unpaid, and cancelled. Today's sales leave out cancelled invoices. If an invoice is amended in ERPNext, the phone follows the new version.
+- **Invoices made in ERPNext** for the route's customers (including returns and credit notes) appear marked **From ERPNext**.
+- Each change (cancelled, amount or items changed, amended, new invoice or return created) shows on Home as *"N invoice updates from ERPNext"*.
+- **⋮ › Invoices** lists everything, with filters (From van, From ERPNext, Changed), the current status (Paid, Partly paid, Unpaid, Cancelled, Return, Waiting to sync), and a print button that prints the current ERPNext version.
+
 ## Item selection (step 2)
 - **Three layouts:** large grid, compact grid and list, switched with the icons next to the search box. The phone remembers each driver's choice.
 - **Filtering:** item group chips (with the group's picture and an item count), plus search and barcode scan.
