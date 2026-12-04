@@ -153,7 +153,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
         content: const Text('Creates the POS Closing Entry in ERPNext. You will need to open a new shift to sell again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Close shift')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(context, true), child: const Text('Close shift')),
         ],
       ),
     );
@@ -169,7 +169,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
           content: Text(res['status'] == 'Submitted'
               ? 'POS Closing Entry ${res['closing_entry']} submitted.'
               : 'POS Closing Entry ${res['closing_entry']} was saved as a draft for the accounts team.\n\n${res['error'] ?? ''}'),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+          actions: [FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(context), child: const Text('OK'))],
         ),
       );
       if (mounted) Navigator.pop(context);

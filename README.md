@@ -18,6 +18,11 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## Item stock search (Van stock screen)
+- Search any item by name, code, item group or barcode, or tap **Scan**. The search covers all items, not only the ones on the van.
+- Each result shows the quantity on the van, a stock bar and today's sales.
+- Tap an item to see its price, van stock, sold today, and **live stock in the company's other warehouses**, which needs signal. **Ask depot for this** sends a Material Request for the chosen quantity.
+
 ## Changes made in ERPNext
 Every sync asks ERPNext which Sales Invoices were created or changed since the last check (`van_sales.api.changes`).
 - **Invoices made in the van** keep their phone copy in step with ERPNext: number, items, totals, paid or unpaid, and cancelled. Today's sales leave out cancelled invoices. If an invoice is amended in ERPNext, the phone follows the new version.

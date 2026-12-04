@@ -535,6 +535,17 @@ class AppState extends ChangeNotifier {
     if (firstError != null) throw ErpException(firstError);
   }
 
+  /// Live stock of one item in every warehouse of the company (needs network).
+  Future<List<Map<String, dynamic>>> itemStock(String itemCode) async {
+    final res = await client.call('van_sales.api.item_stock', {'pos_profile': posProfile, 'item_code': itemCode});
+    final rows = (Map<String, dynamic>.from(res as Map)['warehouses'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    // keep the van figure fresh too
+    for (final r in rows) {
+      if (r['is_van'] == true) binQty[itemCode] = (r['actual_qty'] as num).toDouble();
+    }
+    return rows;
+  }
+
   // ================= invoice changes from ERPNext =================
   int get unseenNotices => notices.where((n) => n['seen'] != true).length;
 
