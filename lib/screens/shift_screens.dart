@@ -63,7 +63,7 @@ class _OpenShiftScreenState extends State<OpenShiftScreen> {
             const SizedBox(height: 8),
             const Text('Open shift', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            Text('Creates a POS Opening Entry in ERPNext for ${s.posProfile} · ${s.warehouse}.', style: const TextStyle(color: AppColors.muted)),
+            Text('Creates a POS Opening Entry in ERPNext for ${s.posProfile} · ${s.warehouse}. Works without signal too — it is sent when you are back online.', style: const TextStyle(color: AppColors.muted)),
             const SizedBox(height: 20),
             const Text('Opening amount in the van', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
@@ -165,10 +165,16 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
       await showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title: Text(res['status'] == 'Submitted' ? 'Shift closed' : 'Saved as draft'),
-          content: Text(res['status'] == 'Submitted'
-              ? 'POS Closing Entry ${res['closing_entry']} submitted.'
-              : 'POS Closing Entry ${res['closing_entry']} was saved as a draft for the accounts team.\n\n${res['error'] ?? ''}'),
+          title: Text(switch (res['status']) {
+            'Submitted' => 'Shift closed',
+            'Queued' => 'Shift closed on this phone',
+            _ => 'Saved as draft',
+          }),
+          content: Text(switch (res['status']) {
+            'Submitted' => 'POS Closing Entry ${res['closing_entry']} submitted.',
+            'Queued' => 'No signal right now. The closing report is saved on the phone and goes to ERPNext automatically when you are back online.',
+            _ => 'POS Closing Entry ${res['closing_entry']} was saved as a draft for the accounts team.\n\n${res['error'] ?? ''}',
+          }),
           actions: [FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(context), child: const Text('OK'))],
         ),
       );
@@ -215,7 +221,27 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
               ]),
             ),
             const SizedBox(height: 12),
-            _check(true, 'Everything is saved', 'All sales and payments are in ERPNext'),
+            sum['online'] == true
+                ? _check(true, 'Everything is saved', 'All sales and payments are in ERPNext')
+                : Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: AppColors.warnBg, borderRadius: BorderRadius.circular(18)),
+                    child: Row(children: [
+                      const Icon(Icons.cloud_off, color: AppColors.warn),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('No signal — totals from this phone', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF78350F))),
+                          Text(
+                            s.queueLength > 0
+                                ? '${s.queueLength} not sent yet. You can still close; everything goes to ERPNext when online.'
+                                : 'You can still close; ERPNext gets the closing report when online.',
+                            style: const TextStyle(fontSize: 13, color: Color(0xFF92400E)),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                  ),
             const SizedBox(height: 12),
             ...modes.map((m) {
               final expected = (m['expected'] as num).toDouble();

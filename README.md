@@ -23,6 +23,22 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - Each result shows the quantity on the van, a stock bar and today's sales.
 - Tap an item to see its price, van stock, sold today, and **live stock in the company's other warehouses**, which needs signal. **Ask depot for this** sends a Material Request for the chosen quantity.
 
+## Works offline
+Everything a driver does is saved on the phone first and sent to ERPNext in order when there is signal:
+
+| Action | Without signal |
+|---|---|
+| Sales, credit sales, payments | Saved and printed. Each sale is sent as a Sales Invoice and each payment as a Payment Entry when online |
+| Refill / reload requests | Saved, then sent as a Material Request |
+| **Open shift** | The shift starts on the phone straight away. The POS Opening Entry is created when online, with the phone's start time |
+| **Close shift** | Totals are worked out on the phone and the counted cash is entered as usual. The POS Closing Entry is created when online, after every sale from that shift |
+| Item stock search | Van stock works offline. Stock in other warehouses needs signal |
+
+- Pictures, customers, items, prices and stock are cached, so the app opens and sells without signal.
+- Only the **first sign-in** needs internet.
+- Tap the status chip on Home to open **Sync**. It shows what is waiting (in the order it will be sent), anything ERPNext refused (with Remove), when the app last reached ERPNext, and a **Sync now** button.
+- The app's shift state isn't overwritten by the server while an offline open or close is still waiting to sync.
+
 ## Live sync
 - **While the app is open** it calls `van_sales.api.delta` every **20 seconds**. That call returns only what changed in ERPNext since the last one: invoices, payments (via invoice outstanding amounts), van stock, prices, items, the route's customers and credit limits, and whether the shift is still open.
 - Anything saved on the phone is pushed **immediately**, and again on the next tick if there was no signal.

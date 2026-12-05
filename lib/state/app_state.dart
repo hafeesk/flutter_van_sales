@@ -424,41 +424,127 @@ class AppState extends ChangeNotifier {
   // ================= shift (POS Opening / Closing Entry) =================
   bool get hasShift => shift != null;
 
-  /// Creates the POS Opening Entry for the signed-in user. Needs network.
+  bool get shiftIsLocal => (shift?['name'] ?? '').toString().startsWith('local:');
+
+  /// True while an offline open/close of a shift is still waiting to sync:
+  /// then the phone's shift state wins over what the server says.
+  bool get _shiftChangePending => pendingDocs.any((d) => d['kind'] == 'open_shift' || d['kind'] == 'close_shift');
+
+  static bool _isNetwork(Object e) => e is ErpException && e.status == null;
+
+  /// Opens a shift (POS Opening Entry). Without signal the shift starts on the
+  /// phone straight away and the Opening Entry is created when back online.
   Future<void> openShift(Map<String, double> opening) async {
-    final res = await client.post('van_sales.api.open_shift', {
-      'pos_profile': posProfile,
-      'balances': opening.entries.map((e) => {'mode': e.key, 'amount': e.value}).toList(),
+    final balances = opening.entries.map((e) => {'mode': e.key, 'amount': e.value}).toList();
+    if (!_shiftChangePending) {
+      try {
+        final res = await client.post('van_sales.api.open_shift', {'pos_profile': posProfile, 'balances': balances});
+        shift = Map<String, dynamic>.from(res as Map);
+        await LocalStore.master.put('shift', shift);
+        notifyListeners();
+        return;
+      } catch (e) {
+        if (!_isNetwork(e)) rethrow;
+      }
+    }
+    final id = _uuid.v4();
+    final start = DateTime.now().toIso8601String();
+    await _enqueue(id, {
+      'kind': 'open_shift',
+      'localId': id,
+      'date': today,
+      'start': start,
+      'balances': balances,
+      'status': 'queued',
+      'created': start,
     });
-    shift = Map<String, dynamic>.from(res as Map);
+    shift = {'name': 'local:$id', 'start': start, 'status': 'Open', 'opening': balances, 'offline': true};
     await LocalStore.master.put('shift', shift);
     notifyListeners();
   }
 
-  /// Pushes everything still queued, then returns the server's shift totals.
-  Future<Map<String, dynamic>> shiftSummary() async {
-    if (shift == null) throw ErpException('No open shift.');
-    await sync();
-    if (queueLength > 0) {
-      throw ErpException('$queueLength document(s) still waiting to sync. Connect to the internet or fix them first.');
+  /// Shift totals worked out from what is saved on this phone.
+  Map<String, dynamic> localShiftSummary() {
+    final name = shift!['name'];
+    final docs = localDocs.where((d) => d['shift'] == name);
+    final invoices = docs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').toList();
+    final received = <String, double>{};
+    for (final p in docs.where((d) => d['kind'] == 'payment')) {
+      received[p['mode']] = (received[p['mode']] ?? 0) + (p['amount'] as num).toDouble();
     }
-    final res = await client.call('van_sales.api.shift_summary', {'pos_profile': posProfile, 'opening_entry': shift!['name']});
-    return Map<String, dynamic>.from(res as Map);
+    final opening = {for (final b in LocalStore.list(shift!['opening'])) b['mode'].toString(): ((b['amount'] ?? 0) as num).toDouble()};
+    final modes = <Map<String, dynamic>>[];
+    for (final m in {...opening.keys, ...received.keys}) {
+      final o = opening[m] ?? 0, r = received[m] ?? 0;
+      modes.add({'mode': m, 'opening': o, 'received': r, 'expected': round(o + r)});
+    }
+    final sales = round(invoices.fold(0.0, (a, d) => a + (d['grand'] as num)));
+    final collected = round(received.values.fold(0.0, (a, b) => a + b));
+    return {
+      'shift': shiftIsLocal ? 'Opened offline' : name,
+      'start': shift!['start'],
+      'invoice_count': invoices.length,
+      'sales_total': sales,
+      'collected_total': collected,
+      'credit_total': sales > collected ? round(sales - collected) : 0.0,
+      'modes': modes,
+      'online': false,
+    };
   }
 
-  /// Creates the POS Closing Entry with the counted amounts. Returns
-  /// {closing_entry, status: Submitted|Draft, error}.
+  /// Shift totals: from ERPNext when online and everything is synced,
+  /// otherwise from the phone.
+  Future<Map<String, dynamic>> shiftSummary() async {
+    if (shift == null) throw ErpException('No open shift.');
+    await sync(); // never throws; leaves documents queued when offline
+    if (queueLength == 0 && !shiftIsLocal) {
+      try {
+        final res = await client.call('van_sales.api.shift_summary', {'pos_profile': posProfile, 'opening_entry': shift!['name']});
+        return {...Map<String, dynamic>.from(res as Map), 'online': true};
+      } catch (_) {
+        // fall back to the phone's own totals
+      }
+    }
+    return localShiftSummary();
+  }
+
+  /// Closes the shift. Online and fully synced: creates the POS Closing Entry
+  /// now. Otherwise the close is saved on the phone and sent when online.
+  /// Returns {closing_entry, status: Submitted|Draft|Queued, error}.
   Future<Map<String, dynamic>> closeShift(Map<String, double> counted) async {
-    if (queueLength > 0) throw ErpException('Sync all documents before closing the shift.');
-    final res = Map<String, dynamic>.from(await client.post('van_sales.api.close_shift', {
-      'pos_profile': posProfile,
-      'opening_entry': shift!['name'],
-      'closing': counted.entries.map((e) => {'mode': e.key, 'amount': e.value}).toList(),
-    }) as Map);
+    final closing = counted.entries.map((e) => {'mode': e.key, 'amount': e.value}).toList();
+    if (queueLength == 0 && !shiftIsLocal) {
+      try {
+        final res = Map<String, dynamic>.from(await client.post('van_sales.api.close_shift', {
+          'pos_profile': posProfile,
+          'opening_entry': shift!['name'],
+          'closing': closing,
+        }) as Map);
+        shift = null;
+        await LocalStore.master.delete('shift');
+        notifyListeners();
+        return res;
+      } catch (e) {
+        if (!_isNetwork(e)) rethrow;
+      }
+    }
+    final id = _uuid.v4();
+    final end = DateTime.now().toIso8601String();
+    await _enqueue(id, {
+      'kind': 'close_shift',
+      'localId': id,
+      'date': today,
+      'shift': shift!['name'],
+      'counted': closing,
+      'end': end,
+      'status': 'queued',
+      'created': end,
+    });
     shift = null;
     await LocalStore.master.delete('shift');
     notifyListeners();
-    return res;
+    sync();
+    return {'closing_entry': null, 'status': 'Queued', 'error': null};
   }
 
   /// A saved local document (invoice/payment) by its localId.
@@ -539,7 +625,7 @@ class AppState extends ChangeNotifier {
 
       // shift opened/closed on another device or in ERPNext
       final sh = d['shift'] == null ? null : Map<String, dynamic>.from(d['shift'] as Map);
-      if ((sh?['name']) != (shift?['name'])) {
+      if (!_shiftChangePending && (sh?['name']) != (shift?['name'])) {
         shift = sh;
         sh == null ? await m.delete('shift') : await m.put('shift', sh);
       }
@@ -598,6 +684,17 @@ class AppState extends ChangeNotifier {
         if (r['grand_total'] != null) doc['grand'] = (r['grand_total'] as num).toDouble();
         await LocalStore.docs.put(id, doc);
         await LocalStore.queue.delete(keys[i]);
+        if (doc['kind'] == 'open_shift') {
+          // re-point everything made in the offline shift to the real POS Opening Entry
+          for (final d in localDocs.where((d) => d['shift'] == 'local:$id')) {
+            d['shift'] = r['name'];
+            await LocalStore.docs.put(d['localId'], d);
+          }
+          if (shift?['name'] == 'local:$id') {
+            shift = {...shift!, 'name': r['name'], 'offline': false};
+            await LocalStore.master.put('shift', shift);
+          }
+        }
       } else if (r['status'] == 'error') {
         doc
           ..['status'] = 'error'
@@ -829,7 +926,7 @@ class AppState extends ChangeNotifier {
       'barcodes': (b['barcodes'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())),
       'bin': (b['bin'] as Map).map((k, v) => MapEntry(k.toString(), d(v))),
       'open_invoices': b['open_invoices'],
-      'shift': b['shift'],
+      'shift': _shiftChangePending ? shift : b['shift'],
       'last_sync': DateTime.now().toIso8601String(),
     });
     _loadMasters();

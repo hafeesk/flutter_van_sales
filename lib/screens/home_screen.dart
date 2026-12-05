@@ -11,6 +11,7 @@ import 'printer_screen.dart';
 import 'sale_flow.dart';
 import 'shift_screens.dart';
 import 'stock_screen.dart';
+import 'sync_screen.dart';
 import 'widgets.dart';
 
 /// Friendly home: next stop with one big "Start sale", today's progress,
@@ -80,7 +81,7 @@ class HomeScreen extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: const TextStyle(fontSize: 14, color: AppColors.muted))),
-                InkWell(borderRadius: BorderRadius.circular(999), onTap: s.syncing ? null : s.sync, child: StatusChip(syncText, syncKind)),
+                InkWell(borderRadius: BorderRadius.circular(999), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen())), child: StatusChip(syncText, syncKind)),
                 PopupMenuButton<String>(
                   tooltip: 'More',
                   onSelected: (v) => _menu(context, s, v),
