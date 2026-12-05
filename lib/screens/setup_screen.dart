@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../data/local_store.dart';
+import '../data/saved_login.dart';
 import '../state/app_state.dart';
+import 'widgets.dart';
 
 /// Login with the same username/email and password as ERPNext.
 class SetupScreen extends StatefulWidget {
@@ -13,11 +14,43 @@ class SetupScreen extends StatefulWidget {
 
 class _SetupScreenState extends State<SetupScreen> {
   final _form = GlobalKey<FormState>();
-  final _url = TextEditingController(text: LocalStore.settings.get('url', defaultValue: 'https://') as String);
-  final _user = TextEditingController(text: LocalStore.settings.get('username', defaultValue: '') as String);
+  final _url = TextEditingController(text: 'https://');
+  final _user = TextEditingController();
   final _pwd = TextEditingController();
   final _territory = TextEditingController();
-  bool _busy = false, _hide = true;
+  bool _busy = false, _hide = true, _remember = true, _hasSaved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    final saved = await SavedLogin.load();
+    if (!mounted) return;
+    setState(() {
+      _remember = saved.remember;
+      _hasSaved = saved.hasSaved;
+      if (saved.url.isNotEmpty) _url.text = saved.url;
+      _user.text = saved.username;
+      _pwd.text = saved.password;
+      _territory.text = saved.territory;
+    });
+  }
+
+  Future<void> _forget() async {
+    await SavedLogin.forget();
+    if (!mounted) return;
+    setState(() {
+      _hasSaved = false;
+      _remember = false;
+      _user.clear();
+      _pwd.clear();
+      _territory.clear();
+    });
+    toast(context, 'Saved login removed from this phone');
+  }
   String? _error;
 
   Future<String?> _chooseVan(List<Map<String, dynamic>> profiles) => showModalBottomSheet<String>(
@@ -54,6 +87,11 @@ class _SetupScreenState extends State<SetupScreen> {
             territory: _territory.text,
             chooseProfile: _chooseVan,
           );
+      if (_remember) {
+        await SavedLogin.save(url: _url.text, username: _user.text, password: _pwd.text, territory: _territory.text);
+      } else {
+        await SavedLogin.forget();
+      }
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -112,7 +150,16 @@ class _SetupScreenState extends State<SetupScreen> {
                 controller: _territory,
                 decoration: const InputDecoration(labelText: 'Route territory (optional)', helperText: 'Only customers in this Territory appear on the route'),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                value: _remember,
+                onChanged: (v) => setState(() => _remember = v ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Remember my login', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text('Saved safely on this phone — next time just tap Sign in'),
+              ),
+              const SizedBox(height: 12),
               if (_error != null) ...[
                 Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 const SizedBox(height: 12),
@@ -121,6 +168,11 @@ class _SetupScreenState extends State<SetupScreen> {
                 onPressed: _busy ? null : _login,
                 child: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Sign in'),
               ),
+              if (_hasSaved)
+                TextButton(
+                  onPressed: _busy ? null : _forget,
+                  child: const Text('Forget saved login'),
+                ),
               const SizedBox(height: 12),
               const Text(
                 'Your van is picked automatically from the POS Profiles assigned to you.',

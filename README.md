@@ -50,6 +50,9 @@ The receipt shows:
 
 The receipt is printed as an image, so Arabic text and any font print correctly even on cheap printers.
 
+## Remember my login
+On the sign-in screen, **Remember my login** (on by default) saves the site URL, username, route and password in the phone's secure storage (Android Keystore). They stay after **Sign out**, so next time the driver just taps **Sign in**. **Forget saved login** removes the username, password and route from the phone and keeps only the site address.
+
 ## Shifts (POS Opening / Closing Entry)
 - After sign-in, the driver must **open a shift**. This creates and submits a **POS Opening Entry** for the signed-in user and the van's POS Profile, with an opening amount (cash float) per payment mode. If the user already has an open shift, it is picked up automatically.
 - Every invoice and payment is linked to that shift (field `van_pos_opening_entry`). Documents made offline keep their shift.
