@@ -319,6 +319,7 @@ class _PayStepState extends State<PayStep> {
           {'ref': 'local:$id', 'amount': grand},
         ],
         referenceNo: _ref.text.trim(),
+        visit: false, // the sale itself is the visit
       );
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(

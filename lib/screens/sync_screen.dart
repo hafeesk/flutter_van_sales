@@ -16,6 +16,8 @@ class SyncScreen extends StatelessWidget {
         'reload' => ('Refill request · ${(d['lines'] as List).length} items', Icons.local_shipping_outlined),
         'open_shift' => ('Shift opened', Icons.play_circle_outline),
         'close_shift' => ('Shift closed', Icons.nightlight_outlined),
+        'visit' => ('Visit · ${s.customerName(d['customer'])} · ${d['outcome']}', Icons.place_outlined),
+        'gps' => ('Route · ${(d['points'] as List).length} GPS points', Icons.route_outlined),
         _ => (d['kind'].toString(), Icons.description_outlined),
       };
 

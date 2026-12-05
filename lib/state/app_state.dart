@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/erpnext_client.dart';
 import '../data/local_store.dart';
+import '../services/tracker.dart';
 
 /// Single source of truth for the app: settings, cached ERPNext masters,
 /// the current cart, and the offline queue of documents to push.
@@ -358,6 +359,7 @@ class AppState extends ChangeNotifier {
     cart.clear();
     notifyListeners();
     sync(); // fire and forget; stays queued if offline
+    recordVisit(customer: doc['customer'] as String, outcome: 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
     return id;
   }
 
@@ -369,6 +371,7 @@ class AppState extends ChangeNotifier {
     required double amount,
     required List<Map<String, dynamic>> allocations,
     String referenceNo = '',
+    bool visit = true, // false when the payment is part of a sale (the sale is the visit)
   }) async {
     if (amount <= 0) throw ErpException('Enter an amount.');
     final id = _uuid.v4();
@@ -387,6 +390,176 @@ class AppState extends ChangeNotifier {
     });
     notifyListeners();
     sync();
+    if (visit) recordVisit(customer: customer, outcome: 'Payment', amount: round(amount), refKind: 'payment', ref: 'local:$id');
+  }
+
+  double cartGrandOf(Map<String, dynamic> doc) => (doc['grand'] as num).toDouble();
+
+  // ================= visits & GPS =================
+  /// Records a customer visit with where it happened (sale, payment or no-sale).
+  /// Location lookup never blocks the sale; without GPS the visit is saved anyway.
+  Future<void> recordVisit({
+    required String customer,
+    required String outcome, // Sale | Payment | No sale
+    double amount = 0,
+    String? reason,
+    String? refKind,
+    String? ref,
+  }) async {
+    final pos = await Tracker.here();
+    final id = _uuid.v4();
+    await _enqueue(id, {
+      'kind': 'visit',
+      'localId': id,
+      'shift': shift?['name'],
+      'customer': customer,
+      'date': today,
+      'outcome': outcome,
+      'reason': reason,
+      'amount': amount,
+      'ref_kind': refKind,
+      'ref': ref,
+      'visited_at': DateTime.now().toIso8601String(),
+      'lat': pos?.latitude,
+      'lng': pos?.longitude,
+      'acc': pos?.accuracy,
+      'status': 'queued',
+      'created': DateTime.now().toIso8601String(),
+    });
+    notifyListeners();
+  }
+
+  /// "No sale" at a shop: saves the visit with the reason and moves on.
+  Future<void> noSale(String customer, String reason) async {
+    await recordVisit(customer: customer, outcome: 'No sale', reason: reason);
+    skip(customer);
+    sync();
+  }
+
+  void addGpsPoint(double lat, double lng, double acc, double spd) {
+    LocalStore.gps.add({
+      't': DateTime.now().toIso8601String(),
+      'lat': lat,
+      'lng': lng,
+      'acc': acc,
+      'spd': spd,
+      'shift': shift?['name'],
+      'sent': false,
+    });
+    notifyListeners();
+  }
+
+  /// Today's route points, oldest first.
+  List<Map<String, dynamic>> get todayPoints =>
+      LocalStore.gps.values.map((e) => LocalStore.map(e)).where((p) => (p['t'] ?? '').toString().startsWith(today)).toList();
+
+  /// Today's visits (sale / payment / no-sale), oldest first.
+  List<Map<String, dynamic>> get todayVisits =>
+      localDocs.where((d) => d['kind'] == 'visit' && d['date'] == today).toList()
+        ..sort((a, b) => (a['visited_at'] ?? '').toString().compareTo((b['visited_at'] ?? '').toString()));
+
+  /// Moves unsent route points into one queued 'gps' batch, and forgets
+  /// points older than 3 days.
+  Future<void> _flushGps({bool force = false}) async {
+    final box = LocalStore.gps;
+    final unsent = <dynamic, Map<String, dynamic>>{};
+    final cutoff = DateTime.now().subtract(const Duration(days: 3)).toIso8601String();
+    for (final k in box.keys.toList()) {
+      final p = LocalStore.map(box.get(k));
+      if ((p['t'] ?? '').toString().compareTo(cutoff) < 0) {
+        await box.delete(k);
+      } else if (p['sent'] != true) {
+        unsent[k] = p;
+      }
+    }
+    if (unsent.isEmpty) return;
+    // send in batches (~every 15 min / 10 points) instead of one tiny upload per point
+    final oldest = unsent.values.map((p) => p['t'].toString()).reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+    final oldEnough = DateTime.now().difference(DateTime.parse(oldest)).inMinutes >= 15;
+    if (!force && unsent.length < 10 && !oldEnough) return;
+    final id = _uuid.v4();
+    await _enqueue(id, {
+      'kind': 'gps',
+      'localId': id,
+      'shift': unsent.values.first['shift'] ?? shift?['name'],
+      'date': today,
+      'points': unsent.values.map((p) => {'t': p['t'], 'lat': p['lat'], 'lng': p['lng'], 'acc': p['acc'], 'spd': p['spd']}).toList(),
+      'status': 'queued',
+      'created': DateTime.now().toIso8601String(),
+    });
+    for (final e in unsent.entries) {
+      await box.put(e.key, {...e.value, 'sent': true});
+    }
+  }
+
+  // ================= driver reports =================
+  /// From ERPNext (today / week / month). Offline: today's numbers from the phone.
+  Future<Map<String, dynamic>> myReport(String period) async {
+    try {
+      final r = await client.call('van_sales.api.my_report', {'pos_profile': posProfile, 'period': period});
+      return {...Map<String, dynamic>.from(r as Map), 'online': true};
+    } catch (e) {
+      if (period != 'today') rethrow;
+      return localTodayReport();
+    }
+  }
+
+  Map<String, dynamic> localTodayReport() {
+    final inv = todayDocs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').toList();
+    final items = <String, Map<String, dynamic>>{};
+    for (final d in inv) {
+      for (final l in LocalStore.list(d['lines'])) {
+        final it = items.putIfAbsent(l['item_code'], () => {'item_code': l['item_code'], 'item_name': l['item_name'], 'qty': 0.0, 'amount': 0.0});
+        it['qty'] = (it['qty'] as double) + (l['qty'] as num).toDouble();
+        it['amount'] = (it['amount'] as double) + (l['amount'] as num).toDouble();
+      }
+    }
+    final best = items.values.toList()..sort((a, b) => (b['amount'] as double).compareTo(a['amount'] as double));
+    final shops = {...inv.map((d) => d['customer']), ...todayVisits.map((v) => v['customer'])};
+    return {
+      'period': 'today',
+      'sold': salesToday,
+      'sold_change': null,
+      'collected': collectedToday,
+      'credit_given': round(inv.where((d) => d['on_credit'] == true).fold(0.0, (a, d) => a + (d['grand'] as num))),
+      'invoices': inv.length,
+      'on_account': inv.where((d) => d['on_credit'] == true).length,
+      'shops_visited': shops.length,
+      'no_sale_visits': todayVisits.where((v) => v['outcome'] == 'No sale').length,
+      'by_day': [
+        {'date': today, 'amount': salesToday}
+      ],
+      'best_sellers': best.take(5).toList(),
+      'online': false,
+    };
+  }
+
+  /// What customers owe, split by how late (for "Who owes me").
+  ({double total, double notDue, double late, double veryLate, List<Map<String, dynamic>> rows}) balances() {
+    final now = DateTime.now();
+    double notDue = 0, late = 0, veryLate = 0;
+    final rows = <Map<String, dynamic>>[];
+    for (final c in customers) {
+      final open = openFor(c['name']);
+      if (open.isEmpty) continue;
+      var maxLate = 0;
+      for (final r in open) {
+        final due = DateTime.tryParse((r['due_date'] ?? '').toString());
+        final days = due == null ? 0 : now.difference(due).inDays;
+        final amt = r['amount'] as double;
+        if (days <= 0) {
+          notDue += amt;
+        } else if (days <= 30) {
+          late += amt;
+        } else {
+          veryLate += amt;
+        }
+        if (days > maxLate) maxLate = days;
+      }
+      rows.add({'customer': c['name'], 'amount': outstanding(c['name']), 'days_late': maxLate, 'invoices': open.length});
+    }
+    rows.sort((a, b) => (b['days_late'] as int).compareTo(a['days_late'] as int));
+    return (total: round(notDue + late + veryLate), notDue: round(notDue), late: round(late), veryLate: round(veryLate), rows: rows);
   }
 
   /// Queues a Material Request to refill the van warehouse.
@@ -512,6 +685,7 @@ class AppState extends ChangeNotifier {
   /// now. Otherwise the close is saved on the phone and sent when online.
   /// Returns {closing_entry, status: Submitted|Draft|Queued, error}.
   Future<Map<String, dynamic>> closeShift(Map<String, double> counted) async {
+    await _flushGps(force: true);
     final closing = counted.entries.map((e) => {'mode': e.key, 'amount': e.value}).toList();
     if (queueLength == 0 && !shiftIsLocal) {
       try {
@@ -580,6 +754,7 @@ class AppState extends ChangeNotifier {
     if (cursor == null) return sync(); // first time: full download
     _live = true;
     try {
+      await _flushGps();
       if (LocalStore.queue.isNotEmpty) await _pushQueue();
       final d = Map<String, dynamic>.from(await client.call('van_sales.api.delta', {
         'pos_profile': posProfile,
@@ -645,6 +820,7 @@ class AppState extends ChangeNotifier {
     syncError = null;
     notifyListeners();
     try {
+      await _flushGps();
       await _pushQueue();
       String? changesError;
       try {

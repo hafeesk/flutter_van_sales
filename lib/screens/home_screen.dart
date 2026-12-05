@@ -7,7 +7,11 @@ import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
 import 'invoices_screen.dart';
+import 'location_screen.dart';
 import 'printer_screen.dart';
+import 'reports_screen.dart';
+import 'route_map_screen.dart';
+import '../services/tracker.dart';
 import 'sale_flow.dart';
 import 'shift_screens.dart';
 import 'stock_screen.dart';
@@ -81,6 +85,12 @@ class HomeScreen extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: const TextStyle(fontSize: 14, color: AppColors.muted))),
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Tracker.running ? const RouteMapScreen() : const LocationScreen())),
+                  child: StatusChip(Tracker.running ? 'Tracking on' : 'Tracking off', Tracker.running ? 'good' : 'neutral'),
+                ),
+                const SizedBox(width: 6),
                 InkWell(borderRadius: BorderRadius.circular(999), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen())), child: StatusChip(syncText, syncKind)),
                 PopupMenuButton<String>(
                   tooltip: 'More',
@@ -193,15 +203,15 @@ class HomeScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           SizedBox(
-                            width: 72,
+                            width: 80,
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: Colors.white,
                                 side: const BorderSide(color: Colors.white54, width: 2),
                                 padding: EdgeInsets.zero,
                               ),
-                              onPressed: () => s.skip(next['name']),
-                              child: const Text('Skip', style: TextStyle(fontSize: 14)),
+                              onPressed: () => _noSale(context, s, next),
+                              child: const Text('No sale', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
                             ),
                           ),
                         ]),
@@ -237,19 +247,23 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 12),
               // ---------- tiles ----------
               GridView.count(
-                crossAxisCount: MediaQuery.of(context).size.width > 700 ? 4 : 2,
+                crossAxisCount: MediaQuery.of(context).size.width > 700 ? 6 : 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.45,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.0,
                 children: [
                   _Tile(Icons.shopping_cart_outlined, 'New sale', const Color(0xFF1D4ED8), const Color(0xFFDBEAFE), () => startSale(context)),
-                  _Tile(Icons.payments_outlined, 'Collect money', AppColors.good, AppColors.goodBg,
+                  _Tile(Icons.payments_outlined, 'Collect', AppColors.good, AppColors.goodBg,
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()))),
                   _Tile(Icons.inventory_2_outlined, 'Van stock', AppColors.warn, AppColors.warnBg,
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockScreen())),
-                      badge: lowCount > 0 ? '$lowCount low' : null),
+                      badge: lowCount > 0 ? '$lowCount' : null),
+                  _Tile(Icons.bar_chart_rounded, 'My reports', const Color(0xFF7C3AED), const Color(0xFFEDE9FE),
+                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyReportsScreen()))),
+                  _Tile(Icons.map_outlined, 'Route map', const Color(0xFF0E7490), const Color(0xFFCFFAFE),
+                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteMapScreen()))),
                   _Tile(Icons.nightlight_outlined, 'End my day', const Color(0xFF334155), const Color(0xFFF1F5F9),
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloseShiftScreen()))),
                 ],
@@ -259,6 +273,61 @@ class HomeScreen extends StatelessWidget {
         ]),
       ),
     );
+  }
+
+  Future<void> _noSale(BuildContext context, AppState s, Map<String, dynamic> customer) async {
+    const reasons = ['Shop closed', 'Owner not there', 'No order today', 'Has enough stock', 'Will come later', 'Other'];
+    String? picked = reasons.first;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('No sale at ${customer['customer_name'] ?? customer['name']}?', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(Tracker.running ? 'Pick a reason. Your location is saved with the visit.' : 'Pick a reason. The visit is saved.',
+                  style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 3,
+                children: reasons
+                    .map((r) => OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 52),
+                            backgroundColor: picked == r ? AppColors.accentBg : Colors.white,
+                            foregroundColor: picked == r ? const Color(0xFF1D4ED8) : AppColors.ink,
+                            side: BorderSide(color: picked == r ? AppColors.accent : AppColors.line, width: picked == r ? 3 : 2),
+                          ),
+                          onPressed: () => setSheet(() => picked = r),
+                          child: Text(r, style: const TextStyle(fontSize: 14)),
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.ink),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Save visit & go to next stop'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (ok == true && picked != null) {
+      await s.noSale(customer['name'], picked!);
+      if (context.mounted) toast(context, 'Visit saved');
+    }
   }
 
   Widget _bigNumber(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -282,16 +351,16 @@ class _Tile extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
                 child: Icon(icon, color: fg),
               ),
               Row(children: [
-                Flexible(child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                Flexible(child: Text(label, maxLines: 2, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.15))),
                 if (badge != null) ...[const SizedBox(width: 6), StatusChip(badge!, 'warn')],
               ]),
             ]),

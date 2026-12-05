@@ -23,6 +23,20 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - Each result shows the quantity on the van, a stock bar and today's sales.
 - Tap an item to see its price, van stock, sold today, and **live stock in the company's other warehouses**, which needs signal. **Ask depot for this** sends a Material Request for the chosen quantity.
 
+## Reports & GPS tracking
+- **My reports** (Home tile): Today, This week or This month, showing:
+  - Sold (with % change against the previous period), Collected, Credit given, Shops visited, No-sale visits
+  - sales by day and best sellers
+
+  The data comes from ERPNext (`my_report`). Offline, Today is worked out from the phone.
+- **Who owes me:** the total your customers owe, split into not due, 1–30 days late and 30+ days late, most late first, with **Collect** on each.
+- **GPS only during an open shift:**
+  - After the first shift opens, the app explains why it needs location, then shows Android's permission prompt.
+  - While the shift is open, a point is recorded about every 2 minutes or 50 m. Android shows a "Recording your route" notification, which keeps it working in the background.
+  - Tracking stops when the shift closes.
+- **Visits:** every sale, standalone payment and **No sale** (Home › No sale, with a reason) is saved as a **Van Visit** in ERPNext with its location. Route points are sent in batches as **Van GPS Point** records. Both work offline and sync later.
+- **Route map:** shows today's path on OpenStreetMap, numbered visits (green = sale, teal = payment, amber = no sale), km driven, time on the road, shops visited and a visit timeline.
+
 ## Works offline
 Everything a driver does is saved on the phone first and sent to ERPNext in order when there is signal:
 

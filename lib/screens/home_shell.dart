@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import 'home_screen.dart';
+import 'location_screen.dart';
+import '../services/tracker.dart';
 import 'shift_screens.dart';
 
 class HomeShell extends StatefulWidget {
@@ -54,9 +56,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool _askedThisRun = false;
+
+  /// GPS follows the shift: on while a shift is open, off otherwise.
+  Future<void> _syncTracker(AppState s) async {
+    if (!s.hasShift) {
+      if (Tracker.running) await Tracker.stop();
+      return;
+    }
+    if (Tracker.running) return;
+    if (await Tracker.granted()) {
+      await Tracker.start((p) => s.addGpsPoint(p.latitude, p.longitude, p.accuracy, p.speed));
+      if (mounted) setState(() {});
+    } else if (!Tracker.asked && !_askedThisRun && mounted) {
+      _askedThisRun = true;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const LocationScreen()));
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncTracker(s));
     if (!s.hasShift) return const OpenShiftScreen();
     return const HomeScreen();
   }
