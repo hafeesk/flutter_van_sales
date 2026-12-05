@@ -271,18 +271,38 @@ class _PayStepState extends State<PayStep> {
   String? mode;
   final _received = TextEditingController();
   final _ref = TextEditingController();
-  bool _busy = false;
+  bool _busy = false, _showAll = false;
 
-  bool _isCash(AppState s, String m) {
+  String _type(AppState s, String m) {
     final row = (s.profile['modes'] as List? ?? []).cast<Map>().firstWhere((r) => r['mode'] == m, orElse: () => {});
-    return (row['type'] ?? '') == 'Cash' || m.toLowerCase().contains('cash');
+    return (row['type'] ?? '').toString();
   }
 
-  IconData _icon(String m) {
+  bool _isCheque(String m) {
     final l = m.toLowerCase();
-    if (l.contains('card') || l.contains('visa') || l.contains('bank')) return Icons.credit_card;
-    if (l.contains('cheque') || l.contains('check')) return Icons.receipt_long;
-    return Icons.payments_outlined;
+    return l.contains('cheque') || l.contains('check') || l.contains('pdc');
+  }
+
+  bool _isCash(AppState s, String m) => !_isCheque(m) && (_type(s, m) == 'Cash' || m.toLowerCase().contains('cash'));
+
+  /// Icon from the Mode of Payment type in ERPNext (Cash / Bank / Phone), cheque by name.
+  IconData _icon(AppState s, String m) {
+    final l = m.toLowerCase();
+    if (_isCheque(m)) return Icons.receipt_long_outlined;
+    if (l.contains('card') || l.contains('visa') || l.contains('mada')) return Icons.credit_card;
+    return switch (_type(s, m)) {
+      'Cash' => Icons.payments_outlined,
+      'Bank' => Icons.account_balance_outlined,
+      'Phone' => Icons.phone_iphone,
+      _ => l.contains('tt') || l.contains('transfer') ? Icons.account_balance_outlined : Icons.payments_outlined,
+    };
+  }
+
+  /// Cash first, then cards/transfers, then cheques; keeps the POS Profile order within each.
+  List<String> _ordered(AppState s, List<String> modes) {
+    int rank(String m) => _isCash(s, m) ? 0 : _isCheque(m) ? 2 : 1;
+    final indexed = modes.asMap().entries.toList()..sort((a, b) => rank(a.value) != rank(b.value) ? rank(a.value) - rank(b.value) : a.key - b.key);
+    return indexed.map((e) => e.value).toList();
   }
 
   Future<void> _confirm(AppState s, double due, double received) async {
@@ -316,8 +336,13 @@ class _PayStepState extends State<PayStep> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final modes = (s.profile['modes'] as List? ?? []).map((m) => m['mode'].toString()).toList();
+    final modes = _ordered(s, (s.profile['modes'] as List? ?? []).map((m) => m['mode'].toString()).toList());
     mode ??= modes.isNotEmpty ? modes.first : null;
+    // few modes: big cards in a row; many modes: tidy 2-column list, 4 shown first
+    final many = modes.length > 3;
+    var visible = many && !_showAll ? modes.take(4).toList() : modes;
+    if (mode != null && !visible.contains(mode)) visible = [...visible.take(3), mode!];
+    final hidden = modes.length - visible.length;
     final due = s.cartGrand;
     final cash = mode != null && _isCash(s, mode!);
     final received = cash ? (double.tryParse(_received.text.trim()) ?? due) : due;
@@ -341,16 +366,41 @@ class _PayStepState extends State<PayStep> {
               ]),
             ),
             const SizedBox(height: 16),
-            Row(
-              children: modes
-                  .map((m) => Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: _ModeCard(label: m, icon: _icon(m), selected: m == mode, onTap: () => setState(() => mode = m)),
-                        ),
-                      ))
-                  .toList(),
-            ),
+            const Text('How are they paying?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            if (!many)
+              Row(
+                children: modes
+                    .map((m) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: _ModeCard(label: m, icon: _icon(s, m), selected: m == mode, onTap: () => setState(() => mode = m)),
+                          ),
+                        ))
+                    .toList(),
+              )
+            else ...[
+              GridView.count(
+                crossAxisCount: MediaQuery.of(context).size.width > 600 ? 3 : 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 2.5,
+                children: visible
+                    .map((m) => _ModeTile(label: m, icon: _icon(s, m), selected: m == mode, onTap: () => setState(() => mode = m)))
+                    .toList(),
+              ),
+              if (hidden > 0 || _showAll)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showAll = !_showAll),
+                    icon: Icon(_showAll ? Icons.expand_less : Icons.expand_more),
+                    label: Text(_showAll ? 'Show fewer' : '$hidden more ways to pay', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
             const SizedBox(height: 16),
             if (cash)
               Container(
@@ -396,7 +446,7 @@ class _PayStepState extends State<PayStep> {
                 ]),
               )
             else
-              TextField(controller: _ref, decoration: InputDecoration(labelText: '${mode ?? ''} reference / cheque no. (optional)')),
+              TextField(controller: _ref, decoration: InputDecoration(labelText: _isCheque(mode ?? '') ? 'Cheque number' : 'Transfer / card reference (optional)')),
             const SizedBox(height: 12),
             if (s.outstanding(s.cartCustomer!) > 0)
               Text('Old balance ${s.money(s.outstanding(s.cartCustomer!))} can be collected after this sale.',
@@ -413,6 +463,50 @@ class _PayStepState extends State<PayStep> {
               : Text('✓ Confirm ${s.money(due)} paid'),
         ),
       ]),
+    );
+  }
+}
+
+/// One payment mode in the 2-column list: icon + full name (up to 2 lines).
+class _ModeTile extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ModeTile({required this.label, required this.icon, required this.selected, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? const Color(0xFF1D4ED8) : AppColors.ink;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? AppColors.accentBg : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: selected ? AppColors.accent : AppColors.line, width: selected ? 3 : 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              Icon(icon, size: 22, color: fg),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13.5, height: 1.2, fontWeight: FontWeight.w700, color: fg),
+                ),
+              ),
+              if (selected) Icon(Icons.check_circle, size: 20, color: fg),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -441,7 +535,10 @@ class _ModeCard extends StatelessWidget {
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(icon, size: 26, color: selected ? const Color(0xFF1D4ED8) : AppColors.ink),
                 const SizedBox(height: 6),
-                Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: selected ? const Color(0xFF1D4ED8) : AppColors.ink)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: selected ? const Color(0xFF1D4ED8) : AppColors.ink)),
+                ),
               ]),
             ),
           ),
