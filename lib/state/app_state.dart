@@ -480,6 +480,79 @@ class AppState extends ChangeNotifier {
   }
 
   // ================= sync =================
+  // ================= live sync =================
+  DateTime? lastLive;
+  bool _live = false;
+  bool get isLive => lastLive != null && DateTime.now().difference(lastLive!).inSeconds < 90;
+
+  /// Small, frequent sync (every ~20 s while the app is open): pushes anything
+  /// waiting, then pulls only what changed in ERPNext since the last call.
+  Future<void> liveSync() async {
+    if (_live || syncing || !isConfigured) return;
+    final m = LocalStore.master;
+    final cursor = m.get('inv_cursor') as String?;
+    if (cursor == null) return sync(); // first time: full download
+    _live = true;
+    try {
+      if (LocalStore.queue.isNotEmpty) await _pushQueue();
+      final d = Map<String, dynamic>.from(await client.call('van_sales.api.delta', {
+        'pos_profile': posProfile,
+        'since': cursor,
+        if (territory.isNotEmpty) 'territory': territory,
+      }) as Map);
+      await _mergeInvoices(d['invoices'] as List, d['cursor'] as String, firstRun: false);
+
+      final bin = Map<String, dynamic>.from(d['bin'] as Map);
+      if (bin.isNotEmpty) {
+        bin.forEach((k, v) => binQty[k] = (v as num).toDouble());
+        await m.put('bin', binQty);
+      }
+      final pr = Map<String, dynamic>.from(d['prices'] as Map);
+      if (pr.isNotEmpty) {
+        pr.forEach((k, v) => prices[k] = (v as num).toDouble());
+        await m.put('prices', prices);
+      }
+      final changedItems = (d['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (changedItems.isNotEmpty) {
+        for (final it in changedItems) {
+          items.removeWhere((i) => i['item_code'] == it['item_code']);
+          if (it['disabled'] != 1 && it['is_sales_item'] == 1 && it['has_variants'] != 1) {
+            items.add({'item_code': it['item_code'], 'item_name': it['item_name'], 'uom': it['uom'], 'item_group': it['item_group'], 'image': it['image']});
+          }
+        }
+        items.sort((a, b) => (a['item_name'] ?? '').toString().compareTo((b['item_name'] ?? '').toString()));
+        await m.put('items', items);
+      }
+      final route = (d['route'] as List).map((e) => e.toString()).toSet();
+      final changedCustomers = (d['customers'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final before = customers.length;
+      customers.removeWhere((c) => !route.contains(c['name']));
+      for (final c in changedCustomers) {
+        final i = customers.indexWhere((x) => x['name'] == c['name']);
+        if (i >= 0) {
+          customers[i] = c;
+        } else {
+          customers.add(c);
+        }
+      }
+      if (changedCustomers.isNotEmpty || customers.length != before) await m.put('customers', customers);
+
+      // shift opened/closed on another device or in ERPNext
+      final sh = d['shift'] == null ? null : Map<String, dynamic>.from(d['shift'] as Map);
+      if ((sh?['name']) != (shift?['name'])) {
+        shift = sh;
+        sh == null ? await m.delete('shift') : await m.put('shift', sh);
+      }
+      lastLive = DateTime.now();
+      syncError = null;
+    } catch (_) {
+      // offline or server busy: the next tick tries again; nothing is lost
+    } finally {
+      _live = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> sync() async {
     if (syncing || !isConfigured) return;
     syncing = true;
@@ -495,6 +568,7 @@ class AppState extends ChangeNotifier {
       }
       await _pullMasters();
       syncError = changesError;
+      if (changesError == null) lastLive = DateTime.now();
     } catch (e) {
       syncError = e.toString();
     } finally {
@@ -607,6 +681,13 @@ class AppState extends ChangeNotifier {
       if (cursor != null) 'since': cursor,
       if (territory.isNotEmpty) 'territory': territory,
     }) as Map);
+    await _mergeInvoices(res['invoices'] as List, res['cursor'] as String, firstRun: firstRun);
+  }
+
+  /// Applies invoices that changed in ERPNext to the phone's data and records
+  /// a notice for each meaningful change. [cursor] is stored for the next call.
+  Future<void> _mergeInvoices(List invoices, String cursor, {required bool firstRun}) async {
+    final m = LocalStore.master;
     final all = Map<String, dynamic>.from(erpInvoices);
     final list = List<Map<String, dynamic>>.from(notices);
     void note(Map<String, dynamic> inv, String text) {
@@ -614,7 +695,7 @@ class AppState extends ChangeNotifier {
       list.add({'at': DateTime.now().toIso8601String(), 'invoice': inv['name'], 'customer': inv['customer'], 'text': text, 'seen': false});
     }
 
-    for (final raw in res['invoices'] as List) {
+    for (final raw in invoices) {
       final inv = Map<String, dynamic>.from(raw as Map);
       final prev = all[inv['name']] == null ? null : Map<String, dynamic>.from(all[inv['name']] as Map);
       all[inv['name']] = inv;
@@ -655,9 +736,30 @@ class AppState extends ChangeNotifier {
     final cutoff = _day.format(DateTime.now().subtract(const Duration(days: 45)));
     all.removeWhere((_, v) => ((v as Map)['posting_date'] ?? '').toString().compareTo(cutoff) < 0);
     final trimmed = list.length > 50 ? list.sublist(list.length - 50) : list;
-    await m.putAll({'erp_invoices': all, 'erp_notices': trimmed, 'inv_cursor': res['cursor']});
+    _updateOpenInvoices(invoices);
+    await m.putAll({'erp_invoices': all, 'erp_notices': trimmed, 'inv_cursor': cursor, 'open_invoices': openInvoices});
     erpInvoices = all;
     notices = trimmed;
+  }
+
+  /// Keeps the cached "open invoices" (what customers owe) in step with ERPNext.
+  void _updateOpenInvoices(List invoices) {
+    final route = customers.map((c) => c['name']).toSet();
+    for (final raw in invoices) {
+      final inv = Map<String, dynamic>.from(raw as Map);
+      openInvoices.removeWhere((o) => o['name'] == inv['name']);
+      final out = ((inv['outstanding_amount'] ?? 0) as num).toDouble();
+      if (inv['docstatus'] == 1 && out > 0 && route.contains(inv['customer'])) {
+        openInvoices.add({
+          'name': inv['name'],
+          'customer': inv['customer'],
+          'posting_date': inv['posting_date'],
+          'due_date': inv['due_date'],
+          'outstanding_amount': out,
+        });
+      }
+    }
+    openInvoices.sort((a, b) => (a['posting_date'] ?? '').toString().compareTo((b['posting_date'] ?? '').toString()));
   }
 
   /// Every invoice for the Invoices screen: made on this phone + made in ERPNext.

@@ -65,7 +65,9 @@ class HomeScreen extends StatelessWidget {
             ? ('${errors.length} need attention', 'bad')
             : s.queueLength > 0
                 ? ('${s.queueLength} waiting for signal', 'warn')
-                : ('All saved', 'good');
+                : s.isLive
+                    ? ('Live · all saved', 'good')
+                    : ('All saved · offline', 'neutral');
 
     return Scaffold(
       body: RefreshIndicator(

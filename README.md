@@ -23,6 +23,13 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - Each result shows the quantity on the van, a stock bar and today's sales.
 - Tap an item to see its price, van stock, sold today, and **live stock in the company's other warehouses**, which needs signal. **Ask depot for this** sends a Material Request for the chosen quantity.
 
+## Live sync
+- **While the app is open** it calls `van_sales.api.delta` every **20 seconds**. That call returns only what changed in ERPNext since the last one: invoices, payments (via invoice outstanding amounts), van stock, prices, items, the route's customers and credit limits, and whether the shift is still open.
+- Anything saved on the phone is pushed **immediately**, and again on the next tick if there was no signal.
+- When the phone gets signal back or the app comes back to the screen, it catches up straight away. A full refresh runs every 10 minutes.
+- Home shows **Live · all saved** when the last check succeeded within the past 90 seconds, otherwise **All saved · offline** or **N waiting for signal**.
+- In the background, the app does not poll, to save battery and data.
+
 ## Changes made in ERPNext
 Every sync asks ERPNext which Sales Invoices were created or changed since the last check (`van_sales.api.changes`).
 - **Invoices made in the van** keep their phone copy in step with ERPNext: number, items, totals, paid or unpaid, and cancelled. Today's sales leave out cancelled invoices. If an invoice is amended in ERPNext, the phone follows the new version.
