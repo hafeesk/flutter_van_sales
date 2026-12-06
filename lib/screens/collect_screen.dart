@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'widgets.dart';
 
+/// Simple payment collection: customer → amount → how they paid → confirm.
+/// The money is applied to the customer's oldest invoices first.
 class CollectScreen extends StatefulWidget {
   const CollectScreen({super.key});
   @override
@@ -15,47 +18,116 @@ class _CollectScreenState extends State<CollectScreen> {
   final _amount = TextEditingController();
   final _ref = TextEditingController();
   String? _mode;
-  String? _forCustomer; // customer the amount field was prefilled for
-  bool _busy = false;
+  String? _filledFor; // customer the amount was pre-filled for
+  bool _busy = false, _showAllModes = false;
 
-  Future<void> _confirm(AppState s, String customer, List<Map<String, dynamic>> open) async {
-    final amount = double.tryParse(_amount.text.trim()) ?? 0;
-    final total = open.fold(0.0, (a, r) => a + (r['amount'] as double));
-    if (amount <= 0) {
-      toast(context, 'Enter an amount', error: true);
-      return;
-    }
-    if (amount > total + 0.0005) {
-      toast(context, 'More than the outstanding ${s.money(total)}', error: true);
-      return;
-    }
-    if (_mode == null) {
-      toast(context, 'Choose a payment mode', error: true);
-      return;
-    }
+  // ---------- payment mode helpers ----------
+  String _type(AppState s, String m) =>
+      ((s.profile['modes'] as List? ?? []).cast<Map>().firstWhere((r) => r['mode'] == m, orElse: () => {})['type'] ?? '').toString();
+  bool _isCheque(String m) => RegExp(r'cheque|check|pdc', caseSensitive: false).hasMatch(m);
+  bool _isCash(AppState s, String m) => !_isCheque(m) && (_type(s, m) == 'Cash' || m.toLowerCase().contains('cash'));
+  IconData _icon(AppState s, String m) {
+    if (_isCheque(m)) return Icons.receipt_long_outlined;
+    if (RegExp(r'card|visa|mada', caseSensitive: false).hasMatch(m)) return Icons.credit_card;
+    return switch (_type(s, m)) { 'Cash' => Icons.payments_outlined, 'Phone' => Icons.phone_iphone, _ => Icons.account_balance_outlined };
+  }
 
-    // allocate oldest first
+  List<String> _modes(AppState s) {
+    final list = (s.profile['modes'] as List? ?? []).map((m) => m['mode'].toString()).toList();
+    int rank(String m) => _isCash(s, m) ? 0 : _isCheque(m) ? 2 : 1;
+    final idx = list.asMap().entries.toList()..sort((a, b) => rank(a.value) != rank(b.value) ? rank(a.value) - rank(b.value) : a.key - b.key);
+    return idx.map((e) => e.value).toList();
+  }
+
+  double _num(String t) => double.tryParse(t.trim().replaceAll(',', '')) ?? 0;
+
+  /// Oldest invoices first.
+  List<Map<String, dynamic>> _allocate(AppState s, List<Map<String, dynamic>> open, double amount) {
     var left = amount;
-    final allocations = <Map<String, dynamic>>[];
+    final out = <Map<String, dynamic>>[];
     for (final r in open) {
       if (left <= 0.0005) break;
-      final a = s.round(left < r['amount'] ? left : r['amount']);
-      allocations.add({'ref': r['ref'], 'amount': a});
+      final a = s.round(left < (r['amount'] as double) ? left : r['amount'] as double);
+      out.add({'ref': r['ref'], 'label': r['label'], 'amount': a});
       left = s.round(left - a);
     }
+    return out;
+  }
+
+  Future<void> _confirm(AppState s, String customer, List<Map<String, dynamic>> open, double total) async {
+    final amount = _num(_amount.text);
+    if (amount <= 0) return toast(context, 'Enter the amount received', error: true);
+    if (amount > total + 0.0005) return toast(context, 'More than they owe (${s.money(total)})', error: true);
+    if (_mode == null) return toast(context, 'Choose how they paid', error: true);
+    if (_isCheque(_mode!) && _ref.text.trim().isEmpty) return toast(context, 'Enter the cheque number', error: true);
+
+    final allocations = _allocate(s, open, amount);
     setState(() => _busy = true);
     try {
-      await s.savePayment(customer: customer, mode: _mode!, amount: amount, allocations: allocations, referenceNo: _ref.text.trim());
+      final doc = await s.savePayment(
+        customer: customer,
+        mode: _mode!,
+        amount: amount,
+        allocations: allocations,
+        referenceNo: _ref.text.trim(),
+      );
       if (!mounted) return;
-      toast(context, 'Payment of ${s.money(amount)} recorded');
-      _ref.clear();
-      _forCustomer = null;
-      Navigator.of(context).maybePop();
+      await _done(s, customer, amount, doc);
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _done(AppState s, String customer, double amount, Map<String, dynamic> doc) async {
+    final remaining = s.outstanding(customer);
+    await showModalBottomSheet(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(color: AppColors.goodBg, shape: BoxShape.circle),
+                child: const Icon(Icons.check_rounded, size: 44, color: AppColors.good),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('${s.money(amount)} ${s.currency} received', textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(
+              '${s.customerName(customer)} · ${remaining > 0 ? 'still owes ${s.money(remaining)}' : 'fully paid'}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 15, color: AppColors.muted),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+                onPressed: PrinterService.isSetUp
+                    ? () async {
+                        try {
+                          await PrinterService.printPaymentReceipt(s, doc);
+                          if (ctx.mounted) toast(ctx, 'Receipt printed');
+                        } catch (e) {
+                          if (ctx.mounted) toast(ctx, e.toString(), error: true);
+                        }
+                      }
+                    : null,
+                icon: const Icon(Icons.print_outlined),
+                label: Text(PrinterService.isSetUp ? 'Print receipt' : 'No printer set up'),
+              ),
+            const SizedBox(height: 10),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+          ]),
+        ),
+      ),
+    );
+    if (mounted) Navigator.of(context).maybePop();
   }
 
   @override
@@ -64,103 +136,188 @@ class _CollectScreenState extends State<CollectScreen> {
     final customer = s.cartCustomer;
     final open = customer == null ? <Map<String, dynamic>>[] : s.openFor(customer);
     final total = s.round(open.fold(0.0, (a, r) => a + (r['amount'] as double)));
-    final modes = (s.profile['modes'] as List? ?? []).map((m) => m['mode'] as String).toList();
+    final modes = _modes(s);
     _mode ??= modes.isNotEmpty ? modes.first : null;
-    if (customer != _forCustomer) {
-      _forCustomer = customer;
+    if (customer != _filledFor) {
+      _filledFor = customer;
       _amount.text = total > 0 ? s.money(total) : '';
     }
+    final amount = _num(_amount.text);
+    final allocations = _allocate(s, open, amount > total ? total : amount);
+    final many = modes.length > 4;
+    var shownModes = many && !_showAllModes ? modes.take(4).toList() : modes;
+    if (_mode != null && !shownModes.contains(_mode)) shownModes = [...shownModes.take(3), _mode!];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Collect Payment', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          Text(customer == null ? 'Choose a customer' : s.customerName(customer), style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-        ]),
-        actions: [
-          TextButton(
-            onPressed: () async {
+      appBar: AppBar(title: const Text('Collect money', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        // ---------- 1. customer ----------
+        _label('1', 'Customer'),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () async {
               final c = await pickCustomer(context);
               if (c != null) s.selectCustomer(c);
             },
-            child: Text(customer == null ? 'Choose' : 'Change'),
-          ),
-        ],
-      ),
-      body: customer == null
-          ? const Center(child: Text('Choose a customer to collect from', style: TextStyle(color: AppColors.muted)))
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(16)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Amount to collect', style: TextStyle(fontSize: 12, color: Color(0xFFC7CDD6))),
-                    TextField(
-                      controller: _amount,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700, color: Colors.white),
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        suffixText: s.currency,
-                        suffixStyle: const TextStyle(color: Color(0xFFC7CDD6), fontWeight: FontWeight.w600),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: customer == null
+                  ? const Row(children: [
+                      Icon(Icons.person_search_outlined, color: AppColors.accent),
+                      SizedBox(width: 10),
+                      Expanded(child: Text('Choose customer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.accent))),
+                      Icon(Icons.chevron_right, color: AppColors.accent),
+                    ])
+                  : Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(s.customerName(customer), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 2),
+                          Text(total > 0 ? 'Owes ${s.money(total)} ${s.currency} · ${open.length} ${open.length == 1 ? 'invoice' : 'invoices'}' : 'Owes nothing',
+                              style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+                        ]),
                       ),
-                    ),
-                    Text('Total outstanding ${s.money(total)}', style: const TextStyle(fontSize: 12, color: Color(0xFFC7CDD6))),
-                  ]),
+                      const Text('Change', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.accent)),
+                    ]),
+            ),
+          ),
+        ),
+        if (customer != null && total <= 0)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Nothing to collect from this customer.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+          ),
+        if (customer != null && total > 0) ...[
+          // ---------- 2. amount ----------
+          const SizedBox(height: 18),
+          _label('2', 'Amount received'),
+          TextField(
+            controller: _amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
+            decoration: InputDecoration(suffixText: s.currency),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _quick('Full ${s.money(total)}', () => _amount.text = s.money(total)),
+            if (open.length > 1) _quick('Oldest invoice ${s.money(open.first['amount'] as num)}', () => _amount.text = s.money(open.first['amount'] as num)),
+          ]),
+          if (amount > total + 0.0005)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('More than they owe (${s.money(total)})', style: const TextStyle(color: AppColors.bad, fontWeight: FontWeight.w600)),
+            ),
+
+          // ---------- 3. how they paid ----------
+          const SizedBox(height: 18),
+          _label('3', 'How they paid'),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.6,
+            children: shownModes.map((m) {
+              final on = m == _mode;
+              final fg = on ? const Color(0xFF1D4ED8) : AppColors.ink;
+              return Material(
+                color: on ? AppColors.accentBg : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: on ? AppColors.accent : AppColors.line, width: on ? 3 : 1.5),
                 ),
-                const SizedBox(height: 16),
-                const Text('Mode of payment', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                if (modes.isEmpty) const Text('No payment modes with an account in the POS Profile', style: TextStyle(color: AppColors.warn)),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: modes
-                      .map((m) => ChoiceChip(
-                            label: Text(m),
-                            selected: _mode == m,
-                            onSelected: (_) => setState(() => _mode = m),
-                          ))
-                      .toList(),
-                ),
-                const SizedBox(height: 16),
-                const Text('Allocated against (oldest first)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: open.isEmpty
-                        ? [const ListTile(title: Text('No open invoices'))]
-                        : open
-                            .map((r) => ListTile(
-                                  title: Text(r['label'], style: const TextStyle(fontWeight: FontWeight.w600)),
-                                  subtitle: Text(
-                                    'Due ${r['due_date'] ?? '-'}',
-                                    style: TextStyle(color: (r['due_date'] ?? '').toString().compareTo(s.today) < 0 ? AppColors.warn : AppColors.muted),
-                                  ),
-                                  trailing: Text(s.money(r['amount']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                                ))
-                            .toList(),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => setState(() => _mode = m),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(children: [
+                      Icon(_icon(s, m), color: fg, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(m, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2, color: fg)),
+                      ),
+                      if (on) Icon(Icons.check_circle, size: 20, color: fg),
+                    ]),
                   ),
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _ref,
-                  decoration: const InputDecoration(labelText: 'Reference / cheque no. (optional)', filled: true, fillColor: Colors.white),
-                ),
-              ],
-            ),
-      bottomNavigationBar: customer == null || open.isEmpty
-          ? null
-          : Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: FilledButton(
-                onPressed: _busy ? null : () => _confirm(s, customer, open),
-                child: const Text('Confirm payment'),
+              );
+            }).toList(),
+          ),
+          if (many)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showAllModes = !_showAllModes),
+                icon: Icon(_showAllModes ? Icons.expand_less : Icons.expand_more),
+                label: Text(_showAllModes ? 'Show fewer' : '${modes.length - shownModes.length} more ways to pay',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
+          if (_mode != null && !_isCash(s, _mode!)) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ref,
+              decoration: InputDecoration(labelText: _isCheque(_mode!) ? 'Cheque number' : 'Transfer / card reference (optional)'),
+            ),
+          ],
+
+          // ---------- applied to ----------
+          if (allocations.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Pays off (oldest first)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.muted)),
+                const SizedBox(height: 6),
+                ...allocations.map((a) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(children: [
+                        Expanded(child: Text(a['label'].toString(), style: const TextStyle(fontSize: 14))),
+                        Text(s.money(a['amount'] as num), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      ]),
+                    )),
+                if (amount > 0 && amount < total - 0.0005)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Still owes ${s.money(total - amount)} after this', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                  ),
+              ]),
+            ),
+          ],
+        ],
+      ]),
+      bottomNavigationBar: customer == null || total <= 0
+          ? null
+          : BottomActions(children: [
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.good),
+                onPressed: _busy || amount <= 0 || amount > total + 0.0005 ? null : () => _confirm(s, customer, open, total),
+                child: _busy
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    : Text('✓ Confirm ${s.money(amount)} received'),
+              ),
+            ]),
     );
   }
+
+  Widget _label(String n, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          CircleAvatar(radius: 12, backgroundColor: AppColors.accent, child: Text(n, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white))),
+          const SizedBox(width: 8),
+          Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        ]),
+      );
+
+  Widget _quick(String label, VoidCallback onTap) => ActionChip(
+        label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        onPressed: () => setState(onTap),
+      );
 }

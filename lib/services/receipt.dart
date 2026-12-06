@@ -207,6 +207,46 @@ List<RBlock> deliveryNoteBlocks(AppState s, Map<String, dynamic> doc) {
   ];
 }
 
+/// Payment receipt for money collected from a customer.
+List<RBlock> paymentBlocks(AppState s, Map<String, dynamic> doc) {
+  final p = s.profile;
+  final created = DateTime.tryParse((doc['created'] ?? '').toString()) ?? DateTime.now();
+  final number = (doc['name'] ?? '').toString().isNotEmpty
+      ? doc['name'].toString()
+      : 'PAY-${doc['localId'].toString().substring(0, 8).toUpperCase()} (pending sync)';
+  final allocs = (doc['allocations'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  final amount = (doc['amount'] as num).toDouble();
+  final before = (doc['balance_before'] as num?)?.toDouble();
+  final ref = (doc['reference_no'] ?? '').toString();
+  return [
+    RText(s.company, scale: 1.35, bold: true),
+    if ((p['company_phone'] ?? '').toString().isNotEmpty) RText('Tel ${p['company_phone']}', scale: 0.9),
+    RGap(0.4),
+    RText('PAYMENT RECEIPT  ·  إيصال استلام', bold: true, scale: 1.1),
+    RRule(),
+    RRow('Receipt', number),
+    RRow('Date', DateFormat('dd-MM-yyyy HH:mm').format(created)),
+    RRow('Customer', s.customerName(doc['customer'])),
+    RRow('Paid by', doc['mode'].toString()),
+    if (ref.isNotEmpty) RRow('Reference', ref),
+    RRule(),
+    if (allocs.isNotEmpty) ...[
+      RRow('Applied to', 'Amount', bold: true),
+      for (final a in allocs) RRow(a['label']?.toString() ?? a['ref'].toString(), s.money(a['amount'] as num)),
+      RRule(),
+    ],
+    RRow('RECEIVED ${s.currency}', s.money(amount), scale: 1.4, bold: true),
+    if (before != null) RRow('Balance remaining', s.money((before - amount) < 0 ? 0 : before - amount)),
+    RRule(),
+    RRow('Received by', (doc['user'] ?? s.user).toString()),
+    RGap(1.2),
+    RRow('Signature', '____________________'),
+    RGap(0.5),
+    RText('Thank you  ·  شكراً لكم', scale: 0.95),
+    RGap(0.5),
+  ];
+}
+
 /// Short sample used by "Test print" in printer settings.
 List<RBlock> testBlocks(AppState s, String printerName) => [
       RText(s.company.isEmpty ? 'Van Sales' : s.company, scale: 1.3, bold: true),

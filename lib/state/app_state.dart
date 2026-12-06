@@ -410,7 +410,7 @@ class AppState extends ChangeNotifier {
 
   /// Queues a Payment Entry. [allocations]: [{ref, amount}] where ref is a
   /// server invoice name or 'local:<localId>'.
-  Future<void> savePayment({
+  Future<Map<String, dynamic>> savePayment({
     required String customer,
     required String mode,
     required double amount,
@@ -420,7 +420,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (amount <= 0) throw ErpException('Enter an amount.');
     final id = _uuid.v4();
-    await _enqueue(id, {
+    final doc = <String, dynamic>{
       'kind': 'payment',
       'localId': id,
       'shift': shift?['name'],
@@ -432,10 +432,13 @@ class AppState extends ChangeNotifier {
       'allocations': allocations,
       'status': 'queued',
       'created': DateTime.now().toIso8601String(),
-    });
+    };
+    final before = outstanding(customer);
+    await _enqueue(id, doc);
     notifyListeners();
     sync();
     if (visit) recordVisit(customer: customer, outcome: 'Payment', amount: round(amount), refKind: 'payment', ref: 'local:$id');
+    return {...doc, 'balance_before': before, 'user': user};
   }
 
   double cartGrandOf(Map<String, dynamic> doc) => (doc['grand'] as num).toDouble();

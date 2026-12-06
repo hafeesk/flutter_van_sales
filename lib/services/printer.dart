@@ -94,5 +94,8 @@ class PrinterService {
     if (afterSale != 'invoice') await printDeliveryNote(s, doc, copies: copies);
   }
 
+  static Future<void> printPaymentReceipt(AppState s, Map<String, dynamic> doc, {int? copies}) =>
+      printBlocks(paymentBlocks(s, doc), copies: copies);
+
   static Future<void> testPrint(AppState s) => printBlocks(testBlocks(s, name), copies: 1);
 }
