@@ -218,6 +218,7 @@ List<RBlock> paymentBlocks(AppState s, Map<String, dynamic> doc) {
   final amount = (doc['amount'] as num).toDouble();
   final before = (doc['balance_before'] as num?)?.toDouble();
   final ref = (doc['reference_no'] ?? '').toString();
+  final applied = allocs.fold<double>(0, (a, r) => a + (r['amount'] as num).toDouble());
   return [
     RText(s.company, scale: 1.35, bold: true),
     if ((p['company_phone'] ?? '').toString().isNotEmpty) RText('Tel ${p['company_phone']}', scale: 0.9),
@@ -236,7 +237,9 @@ List<RBlock> paymentBlocks(AppState s, Map<String, dynamic> doc) {
       RRule(),
     ],
     RRow('RECEIVED ${s.currency}', s.money(amount), scale: 1.4, bold: true),
-    if (before != null) RRow('Balance remaining', s.money((before - amount) < 0 ? 0 : before - amount)),
+    if (allocs.isEmpty) RRow('Applied as', 'On account / advance'),
+    if (allocs.isNotEmpty && amount - applied > 0.0005) RRow('Advance on account', s.money(amount - applied)),
+    if (before != null) RRow('Invoices still open', s.money((before - applied) < 0 ? 0 : before - applied)),
     RRule(),
     RRow('Received by', (doc['user'] ?? s.user).toString()),
     RGap(1.2),

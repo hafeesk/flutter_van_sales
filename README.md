@@ -11,7 +11,7 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 
 ## How a sale works (friendly flow)
 - **Home** shows the next shop on the route with one big **Start sale** button, today's progress, and four tiles: New sale, Collect money, Van stock, End my day.
-- **Collect money** is one simple form: choose the customer (shows what they owe), amount pre-filled with the full balance (quick buttons for full / oldest invoice), how they paid (cash first; cheque asks for the number), then **Confirm**. Money is applied to the oldest invoices first, works offline, and a **payment receipt** (إيصال استلام) can be printed straight after.
+- **Collect money** is one simple form: choose the customer (shows what they owe; customers with nothing open can still pay an advance), amount pre-filled with the full balance (quick buttons for full / oldest invoice), how they paid (cash first; cheque asks for the number), then **Confirm**. Choose **Pay invoices** (applied to the oldest invoices first) or **On account** (no invoice picked — saved as an unallocated advance the office can reconcile in ERPNext); any extra over the balance also stays as an advance. Works offline, and a **payment receipt** (إيصال استلام) can be printed straight after.
 - **A sale is 4 steps:** 1 Customer → 2 Items → 3 Review → 4 Pay.
   - Customers show plain-language status: *Can buy on credit*, *Overdue — collect first*, *Over credit limit*.
   - On Review, the driver chooses **Pays now** or **Add to their account**. The credit option is blocked when the customer has no credit left.
