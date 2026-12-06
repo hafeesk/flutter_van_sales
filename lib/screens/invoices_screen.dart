@@ -136,6 +136,16 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     );
   }
 
+  Future<void> _print(BuildContext context, AppState s, Map<String, dynamic> d, {required bool delivery}) async {
+    Navigator.pop(context);
+    try {
+      delivery ? await PrinterService.printDeliveryNote(s, d, copies: 1) : await PrinterService.printInvoice(s, d, copies: 1);
+      if (context.mounted) toast(context, delivery ? 'Delivery note printed' : 'Invoice printed');
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
   void _details(BuildContext context, AppState s, Map<String, dynamic> d) {
     final lines = (d['lines'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final cancelled = d['erp_status'] == 'Cancelled';
@@ -170,21 +180,26 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             if (d['outstanding'] != null)
               Text('Still to pay ${s.money(d['outstanding'] as num)}', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.muted)),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: cancelled
-                  ? null
-                  : () async {
-                      Navigator.pop(context);
-                      try {
-                        await PrinterService.printInvoice(s, d, copies: 1);
-                        if (context.mounted) toast(context, 'Printed');
-                      } catch (e) {
-                        if (context.mounted) toast(context, e.toString(), error: true);
-                      }
-                    },
-              icon: const Icon(Icons.print_outlined),
-              label: Text(cancelled ? 'Cancelled — cannot print' : 'Print'),
-            ),
+            if (cancelled)
+              const FilledButton(onPressed: null, child: Text('Cancelled — cannot print'))
+            else
+              Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _print(context, s, d, delivery: false),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('Invoice'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _print(context, s, d, delivery: true),
+                    icon: const Icon(Icons.local_shipping_outlined),
+                    label: const Text('Delivery note'),
+                  ),
+                ),
+              ]),
           ]),
         ),
       ),

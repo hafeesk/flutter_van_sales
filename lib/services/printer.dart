@@ -18,15 +18,18 @@ class PrinterService {
   static int get paperMm => LocalStore.settings.get('paperMm', defaultValue: 80) as int;
   static bool get autoPrint => LocalStore.settings.get('autoPrint', defaultValue: true) as bool;
   static int get copies => LocalStore.settings.get('copies', defaultValue: 1) as int;
+  /// What prints automatically after a sale: invoice | delivery | both
+  static String get afterSale => LocalStore.settings.get('afterSale', defaultValue: 'invoice') as String;
   static bool get isSetUp => mac.isNotEmpty;
 
-  static Future<void> save({String? mac, String? name, int? paperMm, bool? autoPrint, int? copies}) async {
+  static Future<void> save({String? mac, String? name, int? paperMm, bool? autoPrint, int? copies, String? afterSale}) async {
     final s = LocalStore.settings;
     if (mac != null) await s.put('printerMac', mac);
     if (name != null) await s.put('printerName', name);
     if (paperMm != null) await s.put('paperMm', paperMm);
     if (autoPrint != null) await s.put('autoPrint', autoPrint);
     if (copies != null) await s.put('copies', copies);
+    if (afterSale != null) await s.put('afterSale', afterSale);
   }
 
   /// Android 12+ needs "Nearby devices" permission for Bluetooth.
@@ -81,6 +84,15 @@ class PrinterService {
 
   static Future<void> printInvoice(AppState s, Map<String, dynamic> doc, {int? copies}) =>
       printBlocks(invoiceBlocks(s, doc), copies: copies);
+
+  static Future<void> printDeliveryNote(AppState s, Map<String, dynamic> doc, {int? copies}) =>
+      printBlocks(deliveryNoteBlocks(s, doc), copies: copies);
+
+  /// What the driver chose to print after each sale (invoice, delivery note or both).
+  static Future<void> printAfterSale(AppState s, Map<String, dynamic> doc, {int? copies}) async {
+    if (afterSale != 'delivery') await printInvoice(s, doc, copies: copies);
+    if (afterSale != 'invoice') await printDeliveryNote(s, doc, copies: copies);
+  }
 
   static Future<void> testPrint(AppState s) => printBlocks(testBlocks(s, name), copies: 1);
 }

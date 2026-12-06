@@ -85,6 +85,11 @@ The receipt shows:
 - items, net total, VAT and total
 - a footer: set **POS Profile › Van Receipt Footer** in ERPNext; Arabic works
 
+**Delivery note:**
+- It shows the items and quantities with no prices, the invoice number, customer, driver and van, and "Received by" and signature lines (English and Arabic).
+- In **⋮ › Printer › What to print after a sale**, choose **Invoice**, **Delivery note** or **Both**.
+- You can also print either one at any time: from Sale complete (Print ▾), from **⋮ › Invoices** (Invoice / Delivery note buttons), or with **⋮ › Reprint last delivery note**.
+
 The receipt is printed as an image, so Arabic text and any font print correctly even on cheap printers.
 
 ## Signing out with unsent items

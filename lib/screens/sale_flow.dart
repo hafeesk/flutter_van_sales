@@ -571,13 +571,20 @@ class _SaleDoneState extends State<SaleDone> {
     }
   }
 
-  Future<void> _doPrint({int? copies}) async {
+  /// [what]: null = the after-sale choice from printer settings, 'invoice' or 'delivery'.
+  Future<void> _doPrint({int? copies, String? what}) async {
     final s = context.read<AppState>();
     final doc = s.localDoc(widget.invoiceId);
     if (doc == null) return;
     setState(() => _print = 'printing');
     try {
-      await PrinterService.printInvoice(s, doc, copies: copies);
+      if (what == 'invoice') {
+        await PrinterService.printInvoice(s, doc, copies: copies);
+      } else if (what == 'delivery') {
+        await PrinterService.printDeliveryNote(s, doc, copies: copies);
+      } else {
+        await PrinterService.printAfterSale(s, doc, copies: copies);
+      }
       if (mounted) setState(() => _print = 'printed');
     } catch (e) {
       if (mounted) {
@@ -617,11 +624,11 @@ class _SaleDoneState extends State<SaleDone> {
     final next = s.nextStop;
     final paid = widget.paidMode != null;
     final (pTitle, pSub) = switch (_print) {
-      'printing' => ('Printing receipt…', PrinterService.name),
-      'printed' => ('Receipt printed ✓', '${PrinterService.name} · ${PrinterService.copies} ${PrinterService.copies == 1 ? 'copy' : 'copies'}'),
+      'printing' => ('Printing…', PrinterService.name),
+      'printed' => ('Printed ✓', '${PrinterService.name} · ${PrinterService.copies} ${PrinterService.copies == 1 ? 'copy' : 'copies'}'),
       'failed' => ('Not printed', _printError ?? 'Check the printer'),
       'off' => ('No printer set up', 'Menu › Printer'),
-      _ => ('Print receipt', PrinterService.name),
+      _ => ('Print invoice or delivery note', PrinterService.name),
     };
 
     return Scaffold(
@@ -655,10 +662,25 @@ class _SaleDoneState extends State<SaleDone> {
             titleColor: _print == 'failed' ? AppColors.bad : AppColors.ink,
             button: _print == 'printing'
                 ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : OutlinedButton(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
-                    onPressed: _print == 'off' ? null : () => _doPrint(copies: _print == 'printed' ? 1 : null),
-                    child: Text(_print == 'printed' ? 'Print again' : _print == 'failed' ? 'Try again' : 'Print'),
+                : PopupMenuButton<String>(
+                    enabled: _print != 'off',
+                    tooltip: 'Print',
+                    onSelected: (v) => _doPrint(copies: 1, what: v),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'invoice', child: Text('Print invoice')),
+                      PopupMenuItem(value: 'delivery', child: Text('Print delivery note')),
+                    ],
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(border: Border.all(color: AppColors.line, width: 2), borderRadius: BorderRadius.circular(16)),
+                      alignment: Alignment.center,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(_print == 'printed' ? 'Print again' : _print == 'failed' ? 'Try again' : 'Print',
+                            style: TextStyle(fontWeight: FontWeight.w700, color: _print == 'off' ? AppColors.muted : AppColors.ink)),
+                        const Icon(Icons.arrow_drop_down),
+                      ]),
+                    ),
                   ),
           ),
           const SizedBox(height: 12),

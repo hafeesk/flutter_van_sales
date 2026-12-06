@@ -164,6 +164,49 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
   ];
 }
 
+/// Delivery note: what was handed over (items and quantities, no prices),
+/// with "received by" and signature lines for the customer.
+List<RBlock> deliveryNoteBlocks(AppState s, Map<String, dynamic> doc) {
+  final p = s.profile;
+  final created = DateTime.tryParse((doc['created'] ?? '').toString()) ?? DateTime.now();
+  final ref = (doc['name'] ?? '').toString().isNotEmpty
+      ? doc['name'].toString()
+      : 'VS-${doc['localId'].toString().substring(0, 8).toUpperCase()} (pending sync)';
+  final lines = (doc['lines'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  String fmt(num q) => q.toStringAsFixed(q % 1 == 0 ? 0 : 2);
+  final totalQty = lines.fold<num>(0, (a, l) => a + (l['qty'] as num));
+  return [
+    RText(s.company, scale: 1.35, bold: true),
+    if ((p['company_phone'] ?? '').toString().isNotEmpty) RText('Tel ${p['company_phone']}', scale: 0.9),
+    RGap(0.4),
+    RText('DELIVERY NOTE  ·  إشعار تسليم', bold: true, scale: 1.1),
+    RRule(),
+    RRow('Invoice ref', ref),
+    RRow('Date', DateFormat('dd-MM-yyyy HH:mm').format(created)),
+    RRow('Customer', s.customerName(doc['customer'])),
+    RRow('Delivered by', (doc['user'] ?? s.user).toString()),
+    RRow('Van', (p['name'] ?? s.posProfile).toString()),
+    RRule(),
+    RRow('Item', 'Qty', bold: true),
+    for (final l in lines)
+      RItem(
+        (l['item_name'] ?? l['item_code']).toString(),
+        '${l['item_code']}',
+        '${fmt(l['qty'] as num)} ${s.item(l['item_code'].toString())?['uom'] ?? ''}'.trim(),
+      ),
+    RRule(),
+    RRow('Total items', '${lines.length} lines · ${fmt(totalQty)} units', bold: true),
+    RRule(),
+    RText('Received the above goods in good condition', scale: 0.9),
+    RText('استلمت البضاعة أعلاه بحالة جيدة', scale: 0.9),
+    RGap(1.2),
+    RRow('Received by', '____________________'),
+    RGap(1.2),
+    RRow('Signature / stamp', '_______________'),
+    RGap(0.8),
+  ];
+}
+
 /// Short sample used by "Test print" in printer settings.
 List<RBlock> testBlocks(AppState s, String printerName) => [
       RText(s.company.isEmpty ? 'Van Sales' : s.company, scale: 1.3, bold: true),

@@ -32,13 +32,14 @@ class HomeScreen extends StatelessWidget {
       case 'printer':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterScreen()));
       case 'reprint':
+      case 'reprint_dn':
         final last = s.lastInvoice;
         if (last == null) {
           toast(context, 'No invoice to reprint yet');
           return;
         }
         try {
-          await PrinterService.printInvoice(s, last, copies: 1);
+          v == 'reprint_dn' ? await PrinterService.printDeliveryNote(s, last, copies: 1) : await PrinterService.printInvoice(s, last, copies: 1);
           if (context.mounted) toast(context, 'Reprinted ${s.customerName(last['customer'])}');
         } catch (e) {
           if (context.mounted) toast(context, e.toString(), error: true);
@@ -95,6 +96,7 @@ class HomeScreen extends StatelessWidget {
                     PopupMenuItem(value: 'invoices', child: Text('Invoices')),
                     PopupMenuItem(value: 'route', child: Text('Full route list')),
                     PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
+                    PopupMenuItem(value: 'reprint_dn', child: Text('Reprint last delivery note')),
                     PopupMenuItem(value: 'printer', child: Text('Printer')),
                     PopupMenuItem(value: 'out', child: Text('Sign out')),
                   ],

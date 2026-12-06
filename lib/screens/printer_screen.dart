@@ -103,11 +103,30 @@ class _PrinterScreenState extends State<PrinterScreen> {
           },
         ),
         const SizedBox(height: 16),
+        const Text('What to print after a sale', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'invoice', label: Text('Invoice')),
+            ButtonSegment(value: 'delivery', label: Text('Delivery note')),
+            ButtonSegment(value: 'both', label: Text('Both')),
+          ],
+          selected: {PrinterService.afterSale},
+          onSelectionChanged: (v) async {
+            await PrinterService.save(afterSale: v.first);
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 4),
+        const Text('Delivery note = items and quantities, no prices, with "received by" and signature lines.',
+            style: TextStyle(fontSize: 12, color: AppColors.muted)),
+        const SizedBox(height: 16),
         Card(
           child: Column(children: [
             SwitchListTile(
-              title: const Text('Print after each invoice'),
-              subtitle: const Text('Prints automatically when you tap On credit or Pay'),
+              title: const Text('Print after each sale'),
+              subtitle: const Text('Prints automatically when the sale is saved'),
               value: PrinterService.autoPrint,
               onChanged: (v) async {
                 await PrinterService.save(autoPrint: v);
