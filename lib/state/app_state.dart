@@ -177,14 +177,6 @@ class AppState extends ChangeNotifier {
     await LocalStore.parked.clear();
     notifyListeners();
   }
-    await LocalStore.settings.clear();
-    await _secure.delete(key: 'apiSecret');
-    await LocalStore.master.clear();
-    await LocalStore.docs.clear();
-    profile = {};
-    url = apiKey = apiSecret = posProfile = '';
-    notifyListeners();
-  }
 
   void setTab(int i) {
     tab = i;
