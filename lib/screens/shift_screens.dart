@@ -51,11 +51,7 @@ class _OpenShiftScreenState extends State<OpenShiftScreen> {
               Expanded(child: Text('Hi ${s.user}', style: const TextStyle(fontSize: 14, color: AppColors.muted))),
               TextButton(
                 onPressed: () async {
-                  try {
-                    await s.signOut();
-                  } catch (e) {
-                    if (context.mounted) toast(context, e.toString(), error: true);
-                  }
+                  await confirmSignOut(context);
                 },
                 child: const Text('Sign out'),
               ),

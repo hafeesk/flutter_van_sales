@@ -8,6 +8,7 @@ class LocalStore {
   static late Box docs; // local invoices / payments keyed by localId
   static late Box queue; // pending pushes to ERPNext, in insertion order
   static late Box gps; // route points recorded during shifts
+  static late Box parked; // unsent items kept after sign-out, per user
 
   static Future<void> init() async {
     await Hive.initFlutter();
@@ -16,6 +17,7 @@ class LocalStore {
     docs = await Hive.openBox('docs');
     queue = await Hive.openBox('queue');
     gps = await Hive.openBox('gps');
+    parked = await Hive.openBox('parked');
   }
 
   /// Deep-converts Hive's Map<dynamic,dynamic> into Map<String,dynamic>.

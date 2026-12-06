@@ -20,6 +20,7 @@ class AppState extends ChangeNotifier {
   String url = '', apiKey = '', apiSecret = '', posProfile = '', territory = '';
   double lowStockAt = 10;
   String user = '';
+  String userId = ''; // ERPNext user (email) - owner of unsent items
 
   bool get isConfigured => url.isNotEmpty && apiKey.isNotEmpty && posProfile.isNotEmpty && profile.isNotEmpty;
   ErpClient get client => ErpClient(url, apiKey, apiSecret);
@@ -57,6 +58,7 @@ class AppState extends ChangeNotifier {
     territory = s.get('territory', defaultValue: '');
     lowStockAt = (s.get('lowStockAt', defaultValue: 10) as num).toDouble();
     user = s.get('user', defaultValue: '');
+    userId = s.get('userId', defaultValue: s.get('username', defaultValue: '')) as String;
     _loadMasters();
     notifyListeners();
   }
@@ -106,7 +108,8 @@ class AppState extends ChangeNotifier {
       ..apiSecret = res['api_secret'] as String
       ..posProfile = chosen
       ..territory = territory.trim()
-      ..user = (res['full_name'] ?? res['user']).toString();
+      ..user = (res['full_name'] ?? res['user']).toString()
+      ..userId = res['user'].toString();
     await _secure.write(key: 'apiSecret', value: apiSecret);
     await LocalStore.settings.putAll({
       'url': this.url,
@@ -115,15 +118,65 @@ class AppState extends ChangeNotifier {
       'territory': this.territory,
       'user': user,
       'username': username.trim(),
+      'userId': userId,
     });
+    await _restoreParked();
     await _pullMasters();
+    notifyListeners();
+    if (LocalStore.queue.isNotEmpty) sync();
+  }
+
+  String get _owner => '$url|$userId';
+
+  /// Unsent items kept on this phone for OTHER users (sent when they sign in).
+  int get parkedForOthers => LocalStore.parked.length;
+
+  /// Signs out. Unsent items are kept on the phone for this user (sent the
+  /// next time they sign in here) unless [discard] is true.
+  Future<void> signOut({bool discard = false}) async {
+    await Tracker.stop();
+    try {
+      await _flushGps(force: true);
+    } catch (_) {}
+    if (!discard && LocalStore.queue.isNotEmpty) {
+      var order = DateTime.now().microsecondsSinceEpoch;
+      for (final key in LocalStore.queue.keys.toList()) {
+        final id = LocalStore.queue.get(key) as String;
+        final doc = LocalStore.docs.get(id);
+        if (doc != null) await LocalStore.parked.put(id, {'owner': _owner, 'order': order++, 'doc': doc});
+      }
+    }
+    await LocalStore.queue.clear();
+    await LocalStore.docs.clear();
+    await LocalStore.gps.clear();
+    await LocalStore.settings.clear();
+    await _secure.delete(key: 'apiSecret');
+    await LocalStore.master.clear();
+    profile = {};
+    shift = null;
+    cart.clear();
+    cartCustomer = null;
+    url = apiKey = apiSecret = posProfile = userId = '';
     notifyListeners();
   }
 
-  Future<void> signOut() async {
-    if (LocalStore.queue.isNotEmpty) {
-      throw ErpException('Sync pending documents before signing out.');
+  /// After sign-in: puts this user's kept items back in the send queue, in order.
+  Future<void> _restoreParked() async {
+    final mine = LocalStore.parked.toMap().entries.where((e) => LocalStore.map(e.value)['owner'] == _owner).toList()
+      ..sort((a, b) => (LocalStore.map(a.value)['order'] as int).compareTo(LocalStore.map(b.value)['order'] as int));
+    for (final e in mine) {
+      final id = e.key.toString();
+      await LocalStore.docs.put(id, LocalStore.map(e.value)['doc']);
+      await LocalStore.queue.add(id);
+      await LocalStore.parked.delete(e.key);
     }
+  }
+
+  /// Deletes items kept for other users (after confirmation in the UI).
+  Future<void> clearParked() async {
+    await LocalStore.parked.clear();
+    notifyListeners();
+  }
     await LocalStore.settings.clear();
     await _secure.delete(key: 'apiSecret');
     await LocalStore.master.clear();

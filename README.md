@@ -87,6 +87,13 @@ The receipt shows:
 
 The receipt is printed as an image, so Arabic text and any font print correctly even on cheap printers.
 
+## Signing out with unsent items
+Sign out (⋮ › Sign out) works even when items are not sent yet:
+- **Keep & sign out:** the unsent sales, payments, visits and route points stay on the phone, set aside for that driver. They are sent automatically, in order, the next time the **same driver signs in on this phone**. They are never sent under another driver's login.
+- **Delete them & sign out:** the items are removed, after a second confirmation.
+- If another driver signs in, the Sync screen shows how many kept items belong to someone else, with a Delete option.
+- An open shift stays open in ERPNext after sign-out.
+
 ## Remember my login
 On the sign-in screen, **Remember my login** (on by default) saves the site URL, username, route and password in the phone's secure storage (Android Keystore). They stay after **Sign out**, so next time the driver just taps **Sign in**. **Forget saved login** removes the username, password and route from the phone and keeps only the site address.
 

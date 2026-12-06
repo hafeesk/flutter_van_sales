@@ -181,3 +181,56 @@ class BottomActions extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
 }
+
+/// Sign out from anywhere. With unsent items the driver chooses: keep them on
+/// the phone (sent when they sign in again) or delete them.
+Future<void> confirmSignOut(BuildContext context) async {
+  final s = context.read<AppState>();
+  final pending = s.queueLength;
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Sign out?'),
+      content: Text(pending == 0
+          ? 'Everything is saved in ERPNext.${s.hasShift ? '\n\nYour shift stays open — close it after you sign in again.' : ''}'
+          : '$pending ${pending == 1 ? 'item is' : 'items are'} not sent to ERPNext yet.\n\n'
+              'Keep them on this phone and they are sent automatically the next time you sign in here. '
+              'Another driver signing in will not send them.${s.hasShift ? '\n\nYour shift stays open.' : ''}'),
+      actionsOverflowDirection: VerticalDirection.down,
+      actionsOverflowButtonSpacing: 4,
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        if (pending > 0)
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text('Delete them & sign out', style: TextStyle(color: AppColors.bad)),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+          onPressed: () => Navigator.pop(ctx, 'keep'),
+          child: Text(pending > 0 ? 'Keep & sign out' : 'Sign out'),
+        ),
+      ],
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  if (choice == 'discard') {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete unsent items?'),
+        content: Text('$pending sales, payments or visits that are not in ERPNext will be lost. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep them')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 48), backgroundColor: AppColors.bad),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+  }
+  await s.signOut(discard: choice == 'discard');
+}

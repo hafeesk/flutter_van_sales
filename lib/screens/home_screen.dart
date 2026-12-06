@@ -44,11 +44,7 @@ class HomeScreen extends StatelessWidget {
           if (context.mounted) toast(context, e.toString(), error: true);
         }
       case 'out':
-        try {
-          await s.signOut();
-        } catch (e) {
-          if (context.mounted) toast(context, e.toString(), error: true);
-        }
+        await confirmSignOut(context);
     }
   }
 

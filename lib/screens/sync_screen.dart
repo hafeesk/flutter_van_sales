@@ -70,6 +70,42 @@ class SyncScreen extends StatelessWidget {
             icon: s.syncing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Icon(Icons.sync),
             label: Text(s.syncing ? 'Syncing…' : 'Sync now'),
           ),
+          if (s.parkedForOthers > 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
+              child: Row(children: [
+                const Icon(Icons.person_outline),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('${s.parkedForOthers} unsent items belong to another driver. They are sent when that driver signs in on this phone.',
+                      style: const TextStyle(fontSize: 13)),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Delete the other driver\'s items?'),
+                        content: const Text('They are not in ERPNext. Deleting loses them for good.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+                          FilledButton(
+                            style: FilledButton.styleFrom(minimumSize: const Size(96, 48), backgroundColor: AppColors.bad),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Delete'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) await s.clearParked();
+                  },
+                  child: const Text('Delete', style: TextStyle(color: AppColors.bad)),
+                ),
+              ]),
+            ),
+          ],
           const SizedBox(height: 16),
           if (pending.isNotEmpty)
             const Text('WAITING, IN THE ORDER THEY WILL BE SENT',
