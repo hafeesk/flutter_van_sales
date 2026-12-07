@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../services/printer.dart';
 import '../state/app_state.dart';
+import 'print_preview.dart';
 import 'widgets.dart';
 
 /// Simple payment collection: customer → amount → how they paid → confirm.
@@ -108,18 +109,18 @@ class _CollectScreenState extends State<CollectScreen> {
             ),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-                onPressed: PrinterService.isSetUp
+                onPressed: PrinterService.isSetUp || PrinterService.preview
                     ? () async {
                         try {
-                          await PrinterService.printPaymentReceipt(s, doc);
-                          if (ctx.mounted) toast(ctx, 'Receipt printed');
+                          final ok = await printWithPreview(ctx, paymentDocs(s, doc));
+                          if (ok && ctx.mounted) toast(ctx, 'Receipt printed');
                         } catch (e) {
                           if (ctx.mounted) toast(ctx, e.toString(), error: true);
                         }
                       }
                     : null,
                 icon: const Icon(Icons.print_outlined),
-                label: Text(PrinterService.isSetUp ? 'Print receipt' : 'No printer set up'),
+                label: Text(PrinterService.isSetUp || PrinterService.preview ? 'Preview & print receipt' : 'No printer set up'),
               ),
             const SizedBox(height: 10),
             FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),

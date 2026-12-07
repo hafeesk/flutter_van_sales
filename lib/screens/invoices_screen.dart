@@ -3,9 +3,9 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
-import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'invoice_screen.dart';
+import 'print_preview.dart';
 import 'widgets.dart';
 
 /// All invoices: made on this phone ("Van") and made in ERPNext ("ERPNext"),
@@ -139,8 +139,8 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   Future<void> _print(BuildContext context, AppState s, Map<String, dynamic> d, {required bool delivery}) async {
     Navigator.pop(context);
     try {
-      delivery ? await PrinterService.printDeliveryNote(s, d, copies: 1) : await PrinterService.printInvoice(s, d, copies: 1);
-      if (context.mounted) toast(context, delivery ? 'Delivery note printed' : 'Invoice printed');
+      final ok = await printWithPreview(context, invoiceDocs(s, d, what: delivery ? 'delivery' : 'invoice'), copies: 1);
+      if (ok && context.mounted) toast(context, delivery ? 'Delivery note printed' : 'Invoice printed');
     } catch (e) {
       if (context.mounted) toast(context, e.toString(), error: true);
     }

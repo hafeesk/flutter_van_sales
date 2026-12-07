@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
-import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
 import 'invoices_screen.dart';
@@ -16,6 +15,7 @@ import 'sale_flow.dart';
 import 'shift_screens.dart';
 import 'stock_screen.dart';
 import 'sync_screen.dart';
+import 'print_preview.dart';
 import 'widgets.dart';
 
 /// Friendly home: next stop with one big "Start sale", today's progress,
@@ -39,8 +39,8 @@ class HomeScreen extends StatelessWidget {
           return;
         }
         try {
-          v == 'reprint_dn' ? await PrinterService.printDeliveryNote(s, last, copies: 1) : await PrinterService.printInvoice(s, last, copies: 1);
-          if (context.mounted) toast(context, 'Reprinted ${s.customerName(last['customer'])}');
+          final ok = await printWithPreview(context, invoiceDocs(s, last, what: v == 'reprint_dn' ? 'delivery' : 'invoice'), copies: 1);
+          if (ok && context.mounted) toast(context, 'Reprinted ${s.customerName(last['customer'])}');
         } catch (e) {
           if (context.mounted) toast(context, e.toString(), error: true);
         }

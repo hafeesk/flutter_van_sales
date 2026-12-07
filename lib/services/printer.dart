@@ -21,8 +21,10 @@ class PrinterService {
   /// What prints automatically after a sale: invoice | delivery | both
   static String get afterSale => LocalStore.settings.get('afterSale', defaultValue: 'invoice') as String;
   static bool get isSetUp => mac.isNotEmpty;
+  /// Show a preview screen before printing (default on).
+  static bool get preview => LocalStore.settings.get('printPreview', defaultValue: true) as bool;
 
-  static Future<void> save({String? mac, String? name, int? paperMm, bool? autoPrint, int? copies, String? afterSale}) async {
+  static Future<void> save({String? mac, String? name, int? paperMm, bool? autoPrint, int? copies, String? afterSale, bool? preview}) async {
     final s = LocalStore.settings;
     if (mac != null) await s.put('printerMac', mac);
     if (name != null) await s.put('printerName', name);
@@ -30,6 +32,7 @@ class PrinterService {
     if (autoPrint != null) await s.put('autoPrint', autoPrint);
     if (copies != null) await s.put('copies', copies);
     if (afterSale != null) await s.put('afterSale', afterSale);
+    if (preview != null) await s.put('printPreview', preview);
   }
 
   /// Android 12+ needs "Nearby devices" permission for Bluetooth.

@@ -125,8 +125,17 @@ class _PrinterScreenState extends State<PrinterScreen> {
         Card(
           child: Column(children: [
             SwitchListTile(
+              title: const Text('Show preview before printing'),
+              subtitle: const Text('See the invoice, delivery note or receipt first, then tap Print'),
+              value: PrinterService.preview,
+              onChanged: (v) async {
+                await PrinterService.save(preview: v);
+                setState(() {});
+              },
+            ),
+            SwitchListTile(
               title: const Text('Print after each sale'),
-              subtitle: const Text('Prints automatically when the sale is saved'),
+              subtitle: Text(PrinterService.preview ? 'Opens the preview when the sale is saved' : 'Prints automatically when the sale is saved'),
               value: PrinterService.autoPrint,
               onChanged: (v) async {
                 await PrinterService.save(autoPrint: v);

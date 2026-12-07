@@ -6,6 +6,7 @@ import '../main.dart';
 import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'invoice_screen.dart';
+import 'print_preview.dart';
 import 'widgets.dart';
 
 /// Starts a sale. With [customer] it skips step 1 and opens the item grid.
@@ -564,10 +565,10 @@ class _SaleDoneState extends State<SaleDone> {
   @override
   void initState() {
     super.initState();
-    if (PrinterService.autoPrint && PrinterService.isSetUp) {
+    if (PrinterService.autoPrint && (PrinterService.isSetUp || PrinterService.preview)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _doPrint());
     } else {
-      _print = PrinterService.isSetUp ? 'idle' : 'off';
+      _print = PrinterService.isSetUp || PrinterService.preview ? 'idle' : 'off';
     }
   }
 
@@ -578,14 +579,8 @@ class _SaleDoneState extends State<SaleDone> {
     if (doc == null) return;
     setState(() => _print = 'printing');
     try {
-      if (what == 'invoice') {
-        await PrinterService.printInvoice(s, doc, copies: copies);
-      } else if (what == 'delivery') {
-        await PrinterService.printDeliveryNote(s, doc, copies: copies);
-      } else {
-        await PrinterService.printAfterSale(s, doc, copies: copies);
-      }
-      if (mounted) setState(() => _print = 'printed');
+      final ok = await printWithPreview(context, invoiceDocs(s, doc, what: what), copies: copies);
+      if (mounted) setState(() => _print = ok ? 'printed' : (PrinterService.isSetUp || PrinterService.preview ? 'idle' : 'off'));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -669,6 +664,7 @@ class _SaleDoneState extends State<SaleDone> {
                     itemBuilder: (_) => const [
                       PopupMenuItem(value: 'invoice', child: Text('Print invoice')),
                       PopupMenuItem(value: 'delivery', child: Text('Print delivery note')),
+                      PopupMenuItem(value: 'both', child: Text('Print both')),
                     ],
                     child: Container(
                       height: 48,
