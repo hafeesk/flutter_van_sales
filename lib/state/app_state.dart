@@ -270,7 +270,7 @@ class AppState extends ChangeNotifier {
 
   // ================= pictures & POS layout =================
   /// 'grid2' | 'grid3' | 'list', remembered on the phone.
-  String get posLayout => LocalStore.settings.get('posLayout', defaultValue: 'grid2') as String;
+  String get posLayout => LocalStore.settings.get('posLayout', defaultValue: 'list') as String;
   set posLayout(String v) {
     LocalStore.settings.put('posLayout', v);
     notifyListeners();

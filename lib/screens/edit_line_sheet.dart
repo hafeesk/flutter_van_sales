@@ -175,3 +175,192 @@ class _EditLineState extends State<_EditLine> {
     );
   }
 }
+
+/// Qty box (− / +) × Price box = line total, typed straight into the row.
+/// Price is locked unless POS Profile › Allow User to Edit Rate is ticked.
+class InlineLineEditor extends StatefulWidget {
+  final String code;
+  const InlineLineEditor({super.key, required this.code});
+  @override
+  State<InlineLineEditor> createState() => _InlineLineEditorState();
+}
+
+class _InlineLineEditorState extends State<InlineLineEditor> {
+  final _qty = TextEditingController(), _rate = TextEditingController();
+  final _qtyFocus = FocusNode(), _rateFocus = FocusNode();
+  String? _warn;
+
+  double? _n(String t) => double.tryParse(t.trim().replaceAll(',', '.'));
+
+  @override
+  void initState() {
+    super.initState();
+    // when a box loses focus, show the value actually used
+    _qtyFocus.addListener(() => !_qtyFocus.hasFocus ? setState(() {}) : null);
+    _rateFocus.addListener(() => !_rateFocus.hasFocus ? setState(() {}) : null);
+  }
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    _rate.dispose();
+    _qtyFocus.dispose();
+    _rateFocus.dispose();
+    super.dispose();
+  }
+
+  void _typedQty(AppState s, String t) {
+    final q = _n(t);
+    if (q == null || q <= 0) return setState(() => _warn = 'Enter a quantity (bin removes the item)');
+    final max = s.onVan(widget.code);
+    if (q > max) {
+      s.setQty(widget.code, max);
+      return setState(() => _warn = 'Only ${fmtQty(max)} on the van');
+    }
+    setState(() => _warn = null);
+    s.setQty(widget.code, q);
+  }
+
+  void _typedRate(AppState s, String t) {
+    final r = _n(t);
+    if (r == null || r <= 0) return setState(() => _warn = 'Enter a price');
+    setState(() => _warn = null);
+    s.setRate(widget.code, r);
+  }
+
+  void _select(TextEditingController c) => c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final code = widget.code;
+    final qty = s.cart[code] ?? 0, rate = s.rateOf(code);
+    // keep the boxes in step with − / + and reset, but never while typing
+    final syncQty = !_qtyFocus.hasFocus && _n(_qty.text) != qty, syncRate = !_rateFocus.hasFocus && _n(_rate.text) != rate;
+    if (_qty.text.isEmpty && _rate.text.isEmpty) {
+      _qty.text = fmtQty(qty); // first build: nothing listens yet
+      _rate.text = s.money(rate);
+    } else if (syncQty || syncRate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (syncQty) _qty.text = fmtQty(qty);
+        if (syncRate) _rate.text = s.money(rate);
+      });
+    }
+    final changed = s.rateChanged(code);
+    const label = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted);
+    const keys = TextInputType.numberWithOptions(decimal: true);
+    final only = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))];
+    InputDecoration box(bool focus) => InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.line, width: 2)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.accent, width: 3)),
+          disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 2)),
+          filled: !focus,
+          fillColor: const Color(0xFFF8FAFC),
+        );
+    Widget sq(IconData i, VoidCallback f, {bool primary = false}) => SizedBox(
+          width: 40,
+          height: 48,
+          child: Material(
+            color: primary ? AppColors.accent : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(borderRadius: BorderRadius.circular(10), onTap: f, child: Icon(i, size: 20, color: primary ? Colors.white : AppColors.ink)),
+          ),
+        );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          flex: 5,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Qty', style: label),
+            const SizedBox(height: 4),
+            Row(children: [
+              sq(Icons.remove, () {
+                _qtyFocus.unfocus();
+                s.setQty(code, qty - 1);
+              }),
+              const SizedBox(width: 4),
+              Expanded(
+                child: TextField(
+                  controller: _qty,
+                  focusNode: _qtyFocus,
+                  keyboardType: keys,
+                  inputFormatters: only,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  decoration: box(_qtyFocus.hasFocus),
+                  onTap: () => _select(_qty),
+                  onChanged: (t) => _typedQty(s, t),
+                ),
+              ),
+              const SizedBox(width: 4),
+              sq(Icons.add, () {
+                _qtyFocus.unfocus();
+                if (qty + 1 > s.onVan(code)) return setState(() => _warn = 'Only ${fmtQty(s.onVan(code))} on the van');
+                s.setQty(code, qty + 1);
+              }, primary: true),
+            ]),
+          ]),
+        ),
+        const Padding(padding: EdgeInsets.fromLTRB(6, 0, 6, 14), child: Text('×', style: TextStyle(fontSize: 16, color: AppColors.muted))),
+        Expanded(
+          flex: 3,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Price', style: label),
+            const SizedBox(height: 4),
+            TextField(
+              controller: _rate,
+              focusNode: _rateFocus,
+              enabled: s.canChangeRate,
+              keyboardType: keys,
+              inputFormatters: only,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: changed ? const Color(0xFF1D4ED8) : AppColors.ink),
+              decoration: box(_rateFocus.hasFocus),
+              onTap: () => _select(_rate),
+              onChanged: (t) => _typedRate(s, t),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          const Text('Total', style: label),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 48,
+            child: Center(child: Text(s.money(qty * rate), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          ),
+        ]),
+      ]),
+      if (changed || _warn != null || !s.canChangeRate)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(children: [
+            if (_warn != null)
+              Expanded(child: Text(_warn!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.bad)))
+            else if (changed)
+              Expanded(
+                child: Row(children: [
+                  const Text('List price ', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                  Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 12, color: AppColors.muted, decoration: TextDecoration.lineThrough)),
+                  TextButton(
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 32), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    onPressed: () {
+                      _rateFocus.unfocus();
+                      s.setRate(code, null);
+                    },
+                    child: const Text('reset', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              )
+            else
+              const Expanded(child: Text('Price locked · POS Profile › Allow User to Edit Rate', style: TextStyle(fontSize: 11, color: AppColors.muted))),
+          ]),
+        ),
+    ]);
+  }
+}

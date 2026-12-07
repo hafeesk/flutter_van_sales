@@ -346,36 +346,67 @@ class _ListRow extends StatelessWidget {
     final code = item['item_code'] as String;
     final qty = s.cart[code] ?? 0;
     final left = s.onVan(code) - qty;
-    return Material(
-      color: qty > 0 ? const Color(0xFFEFF6FF) : Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onAdd,
-        onLongPress: () => editLineSheet(context, code),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(children: [
-            ItemPicture(item: item, width: 52, height: 52, radius: BorderRadius.circular(10)),
+    final stock = Text('${fmtQty(s.onVan(code))} on van · $code',
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: left <= s.lowStockAt ? AppColors.warn : AppColors.muted));
+
+    // in the order: qty × price typed right here (inline edit)
+    if (qty > 0) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.accent, width: 2)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            ItemPicture(item: item, width: 48, height: 48, radius: BorderRadius.circular(10)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                Text('$code · Van: ${left.toStringAsFixed(0)}', style: TextStyle(fontSize: 11, color: left <= s.lowStockAt ? AppColors.warn : AppColors.muted)),
-                Text(s.money(s.rateOf(code)), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink)),
+                Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                stock,
               ]),
             ),
-            IconButton(tooltip: 'Type qty / price', onPressed: () => editLineSheet(context, code), icon: const Icon(Icons.edit_outlined)),
-            qty > 0
-                ? _Stepper(code: code, onAdd: onAdd)
-                : IconButton.filledTonal(tooltip: 'Add', onPressed: onAdd, icon: const Icon(Icons.add)),
+            IconButton(
+              tooltip: 'Remove',
+              style: IconButton.styleFrom(backgroundColor: AppColors.badBg, foregroundColor: AppColors.bad, minimumSize: const Size(44, 44)),
+              onPressed: () => s.setQty(code, 0),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          InlineLineEditor(key: ValueKey('inline-$code'), code: code),
+        ]),
+      );
+    }
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onAdd,
+        onLongPress: () => editLineSheet(context, code),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(children: [
+            ItemPicture(item: item, width: 52, height: 52, radius: BorderRadius.circular(12)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text(s.money(s.rateOf(code)), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                stock,
+              ]),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(72, 48), side: const BorderSide(color: AppColors.accent, width: 2)),
+              onPressed: onAdd,
+              child: const Text('Add'),
+            ),
           ]),
         ),
       ),
     );
   }
 }
-
 
 /// Item groups down the left side, each with the picture attached to the
 /// Item Group in ERPNext (coloured initials when it has none).

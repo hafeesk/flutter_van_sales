@@ -155,7 +155,6 @@ class ReviewStep extends StatelessWidget {
               const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No items yet', style: TextStyle(color: AppColors.muted)))),
             ...s.cart.keys.map((code) {
               final it = s.item(code) ?? {'item_code': code, 'item_name': code};
-              final qty = s.cart[code]!;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Dismissible(
@@ -168,30 +167,29 @@ class ReviewStep extends StatelessWidget {
                     child: const Text('Remove', style: TextStyle(color: AppColors.bad, fontWeight: FontWeight.w700)),
                   ),
                   onDismissed: (_) => s.setQty(code, 0),
-                  child: Material(
-                   color: Colors.white,
-                   borderRadius: BorderRadius.circular(16),
-                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => editLineSheet(context, code),
-                    child: Padding(
+                  child: Container(
                     padding: const EdgeInsets.all(10),
-                    child: Row(children: [
-                      ItemPicture(item: it, width: 56, height: 56, radius: BorderRadius.circular(12)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(it['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                          Text.rich(TextSpan(style: const TextStyle(fontSize: 13, color: AppColors.muted), children: [
-                            TextSpan(text: '${s.money(s.rateOf(code))} each${s.rateChanged(code) ? ' (changed)' : ''} · '),
-                            TextSpan(text: s.money(qty * s.rateOf(code)), style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
-                          ])),
-                        ]),
-                      ),
-                      _BigStepper(code: code),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        ItemPicture(item: it, width: 48, height: 48, radius: BorderRadius.circular(10)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(it['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                            Text('${fmtQty(s.onVan(code))} on van', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                          ]),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove',
+                          style: IconButton.styleFrom(backgroundColor: AppColors.badBg, foregroundColor: AppColors.bad, minimumSize: const Size(44, 44)),
+                          onPressed: () => s.setQty(code, 0),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ]),
+                      const SizedBox(height: 8),
+                      InlineLineEditor(key: ValueKey('review-$code'), code: code),
                     ]),
-                  ),
-                  ),
                   ),
                 ),
               );
@@ -243,36 +241,6 @@ class ReviewStep extends StatelessWidget {
       );
 }
 
-class _BigStepper extends StatelessWidget {
-  final String code;
-  const _BigStepper({required this.code});
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final qty = s.cart[code] ?? 0;
-    return Container(
-      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        SizedBox(width: 48, height: 48, child: IconButton(tooltip: 'Less', onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove))),
-        InkWell(
-          onTap: () => editLineSheet(context, code),
-          child: SizedBox(width: 40, height: 48, child: Center(child: Text(fmtQty(qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, decoration: TextDecoration.underline)))),
-        ),
-        SizedBox(
-          width: 48,
-          height: 48,
-          child: IconButton(
-            tooltip: 'More',
-            onPressed: qty < s.onVan(code) ? () => s.addItem(code) : null,
-            icon: const Icon(Icons.add),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-// ============================================================ 4 · Pay
 class PayStep extends StatefulWidget {
   const PayStep({super.key});
   @override
