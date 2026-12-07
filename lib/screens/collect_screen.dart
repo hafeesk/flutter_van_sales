@@ -20,7 +20,7 @@ class _CollectScreenState extends State<CollectScreen> {
   final _ref = TextEditingController();
   String? _mode;
   String? _filledFor; // customer the amount was pre-filled for
-  bool _busy = false, _showAllModes = false, _onAccount = false;
+  bool _busy = false, _showAllModes = false;
 
   // ---------- payment mode helpers ----------
   String _type(AppState s, String m) =>
@@ -61,7 +61,8 @@ class _CollectScreenState extends State<CollectScreen> {
     if (_mode == null) return toast(context, 'Choose how they paid', error: true);
     if (_isCheque(_mode!) && _ref.text.trim().isEmpty) return toast(context, 'Enter the cheque number', error: true);
 
-    final allocations = _onAccount || total <= 0 ? <Map<String, dynamic>>[] : _allocate(s, open, amount > total ? total : amount);
+    // applied to the oldest invoices first; anything extra stays on account as an advance
+    final allocations = total <= 0 ? <Map<String, dynamic>>[] : _allocate(s, open, amount > total ? total : amount);
     setState(() => _busy = true);
     try {
       final doc = await s.savePayment(
@@ -82,7 +83,6 @@ class _CollectScreenState extends State<CollectScreen> {
 
   Future<void> _done(AppState s, String customer, double amount, Map<String, dynamic> doc) async {
     final remaining = s.outstanding(customer);
-    final onAcc = (doc['allocations'] as List).isEmpty;
     await showModalBottomSheet(
       context: context,
       isDismissible: false,
@@ -103,7 +103,7 @@ class _CollectScreenState extends State<CollectScreen> {
             Text('${s.money(amount)} ${s.currency} received', textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             Text(
-              '${s.customerName(customer)} · ${onAcc ? 'on account · ' : ''}${remaining > 0 ? 'invoices open ${s.money(remaining)}' : 'no invoices open'}',
+              '${s.customerName(customer)} · ${remaining > 0 ? 'invoices open ${s.money(remaining)}' : 'no invoices open'}',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, color: AppColors.muted),
             ),
@@ -142,13 +142,8 @@ class _CollectScreenState extends State<CollectScreen> {
     if (customer != _filledFor) {
       _filledFor = customer;
       _amount.text = total > 0 ? s.money(total) : '';
-      _onAccount = total <= 0;
     }
-    final onAccount = _onAccount || total <= 0;
     final amount = _num(_amount.text);
-    final allocations = onAccount ? <Map<String, dynamic>>[] : _allocate(s, open, amount > total ? total : amount);
-    final applied = allocations.fold<double>(0, (a, r) => a + (r['amount'] as num).toDouble());
-    final extra = s.round(amount - applied);
     final many = modes.length > 4;
     var shownModes = many && !_showAllModes ? modes.take(4).toList() : modes;
     if (_mode != null && !shownModes.contains(_mode)) shownModes = [...shownModes.take(3), _mode!];
@@ -207,31 +202,6 @@ class _CollectScreenState extends State<CollectScreen> {
             if (open.length > 1) _quick('Oldest invoice ${s.money(open.first['amount'] as num)}', () => _amount.text = s.money(open.first['amount'] as num)),
           ]),
 
-          // ---------- apply to invoices or keep on account ----------
-          const SizedBox(height: 14),
-          if (total > 0)
-            SegmentedButton<bool>(
-              style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48), textStyle: const TextStyle(fontWeight: FontWeight.w700)),
-              segments: const [
-                ButtonSegment(value: false, icon: Icon(Icons.receipt_long_outlined), label: Text('Pay invoices')),
-                ButtonSegment(value: true, icon: Icon(Icons.account_balance_wallet_outlined), label: Text('On account')),
-              ],
-              selected: {_onAccount},
-              onSelectionChanged: (v) => setState(() => _onAccount = v.first),
-            ),
-          if (onAccount)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: AppColors.warnBg, borderRadius: BorderRadius.circular(12)),
-              child: Text(
-                total > 0
-                    ? 'Saved to the customer account without picking an invoice. The office can match it to invoices later in ERPNext.'
-                    : 'No open invoices. The money is kept on the customer account as an advance.',
-                style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
-              ),
-            ),
-
           // ---------- 3. how they paid ----------
           const SizedBox(height: 18),
           _label('3', 'How they paid'),
@@ -287,35 +257,6 @@ class _CollectScreenState extends State<CollectScreen> {
             ),
           ],
 
-          // ---------- applied to ----------
-          if (allocations.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Pays off (oldest first)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.muted)),
-                const SizedBox(height: 6),
-                ...allocations.map((a) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(children: [
-                        Expanded(child: Text(a['label'].toString(), style: const TextStyle(fontSize: 14))),
-                        Text(s.money(a['amount'] as num), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                      ]),
-                    )),
-                if (extra > 0.0005)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('${s.money(extra)} extra kept on account as advance', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                  ),
-                if (amount > 0 && amount < total - 0.0005)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('Still owes ${s.money(total - amount)} after this', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                  ),
-              ]),
-            ),
-          ],
         ],
       ]),
       bottomNavigationBar: customer == null

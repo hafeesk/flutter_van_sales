@@ -180,7 +180,9 @@ class _EditLineState extends State<_EditLine> {
 /// Price is locked unless POS Profile › Allow User to Edit Rate is ticked.
 class InlineLineEditor extends StatefulWidget {
   final String code;
-  const InlineLineEditor({super.key, required this.code});
+  /// Quantity only: the price is shown, not editable.
+  final bool qtyOnly;
+  const InlineLineEditor({super.key, required this.code, this.qtyOnly = false});
   @override
   State<InlineLineEditor> createState() => _InlineLineEditorState();
 }
@@ -247,6 +249,7 @@ class _InlineLineEditorState extends State<InlineLineEditor> {
         if (syncRate) _rate.text = s.money(rate);
       });
     }
+    final canPrice = s.canChangeRate && !widget.qtyOnly;
     final changed = s.rateChanged(code);
     const label = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted);
     const keys = TextInputType.numberWithOptions(decimal: true);
@@ -315,7 +318,7 @@ class _InlineLineEditorState extends State<InlineLineEditor> {
             TextField(
               controller: _rate,
               focusNode: _rateFocus,
-              enabled: s.canChangeRate,
+              enabled: canPrice,
               keyboardType: keys,
               inputFormatters: only,
               textAlign: TextAlign.right,
@@ -336,7 +339,7 @@ class _InlineLineEditorState extends State<InlineLineEditor> {
           ),
         ]),
       ]),
-      if (changed || _warn != null || !s.canChangeRate)
+      if (changed || _warn != null || (!canPrice && !widget.qtyOnly))
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Row(children: [

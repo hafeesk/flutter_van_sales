@@ -224,10 +224,7 @@ class _Stepper extends StatelessWidget {
       decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(10)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(tooltip: 'Decrease', visualDensity: VisualDensity.compact, onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove, size: 18)),
-        InkWell(
-          onTap: () => editLineSheet(context, code),
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8), child: Text(fmtQty(qty), style: const TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.underline))),
-        ),
+        Text(fmtQty(qty), style: const TextStyle(fontWeight: FontWeight.w700)),
         IconButton(tooltip: 'Increase', visualDensity: VisualDensity.compact, onPressed: onAdd, icon: const Icon(Icons.add, size: 18)),
       ]),
     );
@@ -257,7 +254,6 @@ class _Card extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onAdd,
-        onLongPress: () => editLineSheet(context, code),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
@@ -281,7 +277,7 @@ class _Card extends StatelessWidget {
               const SizedBox(height: 2),
               if (compact)
                 Row(children: [
-                  Expanded(child: Text(s.money(s.rateOf(code)), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink))),
+                  Expanded(child: Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
                   Text(left.toStringAsFixed(0), style: TextStyle(fontSize: 10, color: low ? AppColors.warn : AppColors.muted)),
                 ])
               else
@@ -292,24 +288,7 @@ class _Card extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 6, 8),
               child: Row(children: [
-                Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => editLineSheet(context, code),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(children: [
-                        Flexible(
-                          child: Text(s.money(s.rateOf(code)),
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink)),
-                        ),
-                        const SizedBox(width: 3),
-                        const Icon(Icons.edit_outlined, size: 15, color: AppColors.muted),
-                      ]),
-                    ),
-                  ),
-                ),
+                Expanded(child: Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
                 qty > 0
                     ? _Stepper(code: code, onAdd: onAdd)
                     : FilledButton.tonal(
@@ -349,41 +328,12 @@ class _ListRow extends StatelessWidget {
     final stock = Text('${fmtQty(s.onVan(code))} on van · $code',
         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: left <= s.lowStockAt ? AppColors.warn : AppColors.muted));
 
-    // in the order: qty × price typed right here (inline edit)
-    if (qty > 0) {
-      return Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.accent, width: 2)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            ItemPicture(item: item, width: 48, height: 48, radius: BorderRadius.circular(10)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                stock,
-              ]),
-            ),
-            IconButton(
-              tooltip: 'Remove',
-              style: IconButton.styleFrom(backgroundColor: AppColors.badBg, foregroundColor: AppColors.bad, minimumSize: const Size(44, 44)),
-              onPressed: () => s.setQty(code, 0),
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          InlineLineEditor(key: ValueKey('inline-$code'), code: code),
-        ]),
-      );
-    }
-
     return Material(
-      color: Colors.white,
+      color: qty > 0 ? AppColors.accentBg : Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onAdd,
-        onLongPress: () => editLineSheet(context, code),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(children: [
@@ -392,15 +342,17 @@ class _ListRow extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                Text(s.money(s.rateOf(code)), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 stock,
               ]),
             ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(72, 48), side: const BorderSide(color: AppColors.accent, width: 2)),
-              onPressed: onAdd,
-              child: const Text('Add'),
-            ),
+            qty > 0
+                ? _Stepper(code: code, onAdd: onAdd)
+                : OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(72, 48), side: const BorderSide(color: AppColors.accent, width: 2)),
+                    onPressed: onAdd,
+                    child: const Text('Add'),
+                  ),
           ]),
         ),
       ),
