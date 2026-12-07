@@ -652,12 +652,16 @@ class AppState extends ChangeNotifier {
     sync();
   }
 
-  /// Removes a rejected (status 'error') document so the rest of the queue can sync.
-  /// Any queued payment allocated to it is removed too.
+  /// Shift open/close can't be deleted: everything sold in the shift hangs on it.
+  static bool canDiscard(Map<String, dynamic> d) => d['kind'] != 'open_shift' && d['kind'] != 'close_shift';
+
+  /// Deletes a document that ERPNext hasn't got yet (waiting or refused).
+  /// Any queued payment allocated to it, and its visit, are removed too.
   Future<void> discard(String localId) async {
     final ids = {localId};
-    for (final d in localDocs.where((d) => d['kind'] == 'payment' && d['status'] != 'synced')) {
-      if (LocalStore.list(d['allocations']).any((a) => a['ref'] == 'local:$localId')) ids.add(d['localId']);
+    for (final d in localDocs.where((d) => d['status'] != 'synced')) {
+      if (d['kind'] == 'payment' && LocalStore.list(d['allocations']).any((a) => a['ref'] == 'local:$localId')) ids.add(d['localId']);
+      if (d['kind'] == 'visit' && d['ref'] == 'local:$localId') ids.add(d['localId']);
     }
     for (final key in LocalStore.queue.keys.toList()) {
       if (ids.contains(LocalStore.queue.get(key))) await LocalStore.queue.delete(key);

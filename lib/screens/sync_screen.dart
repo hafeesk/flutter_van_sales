@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../data/local_store.dart';
 import '../main.dart';
 import '../state/app_state.dart';
 import 'widgets.dart';
@@ -21,6 +22,35 @@ class SyncScreen extends StatelessWidget {
         _ => (d['kind'].toString(), Icons.description_outlined),
       };
 
+  static Future<void> _delete(BuildContext context, AppState s, Map<String, dynamic> d, String label, bool err) async {
+    final linked = d['kind'] == 'invoice' &&
+        s.pendingDocs.any((p) => p['kind'] == 'payment' && LocalStore.list(p['allocations']).any((a) => a['ref'] == 'local:${d['localId']}'));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete before sync?'),
+        content: Text([
+          label,
+          err ? 'ERPNext refused this.' : 'It has not been sent to ERPNext yet.',
+          if (d['kind'] == 'invoice') 'The items go back to the van stock.',
+          if (linked) 'The payment collected for it is deleted too.',
+          'This can\'t be undone — make it again if needed.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 48), backgroundColor: AppColors.bad),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await s.discard(d['localId']);
+    if (context.mounted) toast(context, 'Deleted');
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -30,7 +60,7 @@ class SyncScreen extends StatelessWidget {
     final (title, sub, kind) = pending.isEmpty
         ? ('Everything is in ERPNext', 'Nothing waiting on this phone', 'good')
         : errors > 0
-            ? ('$errors refused by ERPNext', 'Fix or remove them below — the rest wait behind them', 'bad')
+            ? ('$errors refused by ERPNext', 'Fix or delete them below (bin) — the rest wait behind them', 'bad')
             : s.isLive
                 ? ('Sending ${pending.length}…', 'Connected', 'warn')
                 : ('${pending.length} waiting for signal', 'Saved safely on this phone — sent automatically when online', 'warn');
@@ -130,26 +160,16 @@ class SyncScreen extends StatelessWidget {
                           maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: err ? AppColors.bad : AppColors.muted)),
                     ]),
                   ),
-                  if (err)
-                    TextButton(
-                      onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (_) => AlertDialog(
-                            title: const Text('Remove from phone?'),
-                            content: const Text('ERPNext refused this. Removing it also removes any payment linked to it. Make it again if needed.'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-                              FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48), backgroundColor: AppColors.bad), onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
-                            ],
-                          ),
-                        );
-                        if (ok == true) await s.discard(d['localId']);
-                      },
-                      child: const Text('Remove'),
-                    )
-                  else
-                    const StatusChip('Waiting', 'warn'),
+                  if (!err) const StatusChip('Waiting', 'warn'),
+                  if (AppState.canDiscard(d))
+                    IconButton(
+                      tooltip: 'Delete before sync',
+                      style: IconButton.styleFrom(foregroundColor: AppColors.bad, minimumSize: const Size(48, 48)),
+                      onPressed: s.syncing
+                          ? () => toast(context, 'Sending now — try again in a moment', error: true)
+                          : () => _delete(context, s, d, label, err),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
                 ]),
               ),
             );
