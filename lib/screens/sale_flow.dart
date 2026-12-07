@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../main.dart';
 import '../services/printer.dart';
 import '../state/app_state.dart';
+import 'edit_line_sheet.dart';
 import 'invoice_screen.dart';
 import 'print_preview.dart';
 import 'widgets.dart';
@@ -13,7 +14,7 @@ import 'widgets.dart';
 void startSale(BuildContext context, {String? customer}) {
   final s = context.read<AppState>();
   if (customer != null) {
-    if (s.cartCustomer != customer) s.cart.clear();
+    if (s.cartCustomer != customer) s.clearCart();
     s.selectCustomer(customer);
     Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
   } else {
@@ -87,7 +88,7 @@ class _CustomerStepState extends State<CustomerStep> {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () {
-            if (s.cartCustomer != c['name']) s.cart.clear();
+            if (s.cartCustomer != c['name']) s.clearCart();
             s.selectCustomer(c['name']);
             Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
           },
@@ -167,9 +168,14 @@ class ReviewStep extends StatelessWidget {
                     child: const Text('Remove', style: TextStyle(color: AppColors.bad, fontWeight: FontWeight.w700)),
                   ),
                   onDismissed: (_) => s.setQty(code, 0),
-                  child: Container(
+                  child: Material(
+                   color: Colors.white,
+                   borderRadius: BorderRadius.circular(16),
+                   child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => editLineSheet(context, code),
+                    child: Padding(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
                     child: Row(children: [
                       ItemPicture(item: it, width: 56, height: 56, radius: BorderRadius.circular(12)),
                       const SizedBox(width: 10),
@@ -177,13 +183,15 @@ class ReviewStep extends StatelessWidget {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(it['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                           Text.rich(TextSpan(style: const TextStyle(fontSize: 13, color: AppColors.muted), children: [
-                            TextSpan(text: '${s.money(s.priceOf(code))} each · '),
-                            TextSpan(text: s.money(qty * s.priceOf(code)), style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
+                            TextSpan(text: '${s.money(s.rateOf(code))} each${s.rateChanged(code) ? ' (changed)' : ''} · '),
+                            TextSpan(text: s.money(qty * s.rateOf(code)), style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
                           ])),
                         ]),
                       ),
                       _BigStepper(code: code),
                     ]),
+                  ),
+                  ),
                   ),
                 ),
               );
@@ -246,7 +254,10 @@ class _BigStepper extends StatelessWidget {
       decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 48, height: 48, child: IconButton(tooltip: 'Less', onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove))),
-        SizedBox(width: 28, child: Text(qty.toStringAsFixed(0), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+        InkWell(
+          onTap: () => editLineSheet(context, code),
+          child: SizedBox(width: 40, height: 48, child: Center(child: Text(fmtQty(qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, decoration: TextDecoration.underline)))),
+        ),
         SizedBox(
           width: 48,
           height: 48,
@@ -699,7 +710,7 @@ class _SaleDoneState extends State<SaleDone> {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(68)),
             onPressed: () {
-              s.cart.clear();
+              s.clearCart();
               s.selectCustomer(next['name']);
               Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
             },

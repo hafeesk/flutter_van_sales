@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import 'edit_line_sheet.dart';
 import 'sale_flow.dart';
 import 'scanner_screen.dart';
 import 'widgets.dart';
@@ -223,7 +224,10 @@ class _Stepper extends StatelessWidget {
       decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(10)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(tooltip: 'Decrease', visualDensity: VisualDensity.compact, onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove, size: 18)),
-        Text(qty.toStringAsFixed(0), style: const TextStyle(fontWeight: FontWeight.w700)),
+        InkWell(
+          onTap: () => editLineSheet(context, code),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8), child: Text(fmtQty(qty), style: const TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.underline))),
+        ),
         IconButton(tooltip: 'Increase', visualDensity: VisualDensity.compact, onPressed: onAdd, icon: const Icon(Icons.add, size: 18)),
       ]),
     );
@@ -253,6 +257,7 @@ class _Card extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onAdd,
+        onLongPress: () => editLineSheet(context, code),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
@@ -264,7 +269,7 @@ class _Card extends StatelessWidget {
                   child: CircleAvatar(
                     radius: compact ? 11 : 13,
                     backgroundColor: AppColors.accent,
-                    child: Text(qty.toStringAsFixed(0), style: TextStyle(fontSize: compact ? 11 : 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                    child: Text(fmtQty(qty), style: TextStyle(fontSize: compact ? 11 : 12, fontWeight: FontWeight.w700, color: Colors.white)),
                   ),
                 ),
             ]),
@@ -276,7 +281,7 @@ class _Card extends StatelessWidget {
               const SizedBox(height: 2),
               if (compact)
                 Row(children: [
-                  Expanded(child: Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
+                  Expanded(child: Text(s.money(s.rateOf(code)), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink))),
                   Text(left.toStringAsFixed(0), style: TextStyle(fontSize: 10, color: low ? AppColors.warn : AppColors.muted)),
                 ])
               else
@@ -287,7 +292,24 @@ class _Card extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 6, 8),
               child: Row(children: [
-                Expanded(child: Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => editLineSheet(context, code),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(children: [
+                        Flexible(
+                          child: Text(s.money(s.rateOf(code)),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink)),
+                        ),
+                        const SizedBox(width: 3),
+                        const Icon(Icons.edit_outlined, size: 15, color: AppColors.muted),
+                      ]),
+                    ),
+                  ),
+                ),
                 qty > 0
                     ? _Stepper(code: code, onAdd: onAdd)
                     : FilledButton.tonal(
@@ -330,6 +352,7 @@ class _ListRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onAdd,
+        onLongPress: () => editLineSheet(context, code),
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Row(children: [
@@ -339,9 +362,10 @@ class _ListRow extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['item_name'] ?? code, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 Text('$code · Van: ${left.toStringAsFixed(0)}', style: TextStyle(fontSize: 11, color: left <= s.lowStockAt ? AppColors.warn : AppColors.muted)),
-                Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                Text(s.money(s.rateOf(code)), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: s.rateChanged(code) ? AppColors.accent : AppColors.ink)),
               ]),
             ),
+            IconButton(tooltip: 'Type qty / price', onPressed: () => editLineSheet(context, code), icon: const Icon(Icons.edit_outlined)),
             qty > 0
                 ? _Stepper(code: code, onAdd: onAdd)
                 : IconButton.filledTonal(tooltip: 'Add', onPressed: onAdd, icon: const Icon(Icons.add)),

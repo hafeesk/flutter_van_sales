@@ -47,6 +47,7 @@ class AppState extends ChangeNotifier {
   // ---------- cart ----------
   String? cartCustomer;
   final Map<String, double> cart = {}; // item_code -> qty
+  final Map<String, double> cartRates = {}; // item_code -> price typed by the driver
 
   // ================= lifecycle =================
   Future<void> load() async {
@@ -155,6 +156,7 @@ class AppState extends ChangeNotifier {
     profile = {};
     shift = null;
     cart.clear();
+    cartRates.clear();
     cartCustomer = null;
     url = apiKey = apiSecret = posProfile = userId = '';
     notifyListeners();
@@ -340,16 +342,38 @@ class AppState extends ChangeNotifier {
   void setQty(String code, double qty) {
     if (qty <= 0) {
       cart.remove(code);
+      cartRates.remove(code);
     } else {
       cart[code] = qty;
     }
     notifyListeners();
   }
 
+  /// Price for this sale: the typed price, else the price list.
+  double rateOf(String code) => cartRates[code] ?? priceOf(code);
+  bool get canChangeRate => (profile['allow_rate_change'] ?? 0) == 1;
+  bool rateChanged(String code) => cartRates.containsKey(code);
+
+  /// Typed price; null or the list price puts it back to the price list.
+  void setRate(String code, double? rate) {
+    if (rate == null || (rate - priceOf(code)).abs() < 0.0005) {
+      cartRates.remove(code);
+    } else {
+      cartRates[code] = round(rate);
+    }
+    notifyListeners();
+  }
+
+  void clearCart() {
+    cart.clear();
+    cartRates.clear();
+    notifyListeners();
+  }
+
   void addItem(String code, [double by = 1]) => setQty(code, (cart[code] ?? 0) + by);
   String? itemByBarcode(String code) => barcodes[code] ?? (item(code) != null ? code : null);
 
-  double get cartNet => round(cart.entries.fold(0.0, (a, e) => a + e.value * priceOf(e.key)));
+  double get cartNet => round(cart.entries.fold(0.0, (a, e) => a + e.value * rateOf(e.key)));
   double get cartTax => round(cartNet * taxRate / 100);
   double get cartGrand => round(cartNet + cartTax);
   double get cartUnits => cart.values.fold(0.0, (a, b) => a + b);
@@ -360,7 +384,7 @@ class AppState extends ChangeNotifier {
     if (cartCustomer == null) return 'Choose a customer first.';
     if (cart.isEmpty) return 'Add at least one item.';
     for (final e in cart.entries) {
-      if (priceOf(e.key) <= 0) return 'No price for ${item(e.key)?['item_name'] ?? e.key} in ${profile['price_list']}.';
+      if (rateOf(e.key) <= 0) return 'No price for ${item(e.key)?['item_name'] ?? e.key} in ${profile['price_list']}.';
       if (e.value > onVan(e.key)) return 'Only ${onVan(e.key).toStringAsFixed(0)} of ${item(e.key)?['item_name'] ?? e.key} on the van.';
     }
     if (onCredit) {
@@ -390,8 +414,9 @@ class AppState extends ChangeNotifier {
                 'item_code': e.key,
                 'item_name': item(e.key)?['item_name'] ?? e.key,
                 'qty': e.value,
-                'rate': priceOf(e.key),
-                'amount': round(e.value * priceOf(e.key)),
+                'rate': rateOf(e.key),
+                'price_list_rate': priceOf(e.key),
+                'amount': round(e.value * rateOf(e.key)),
               })
           .toList(),
       'net': cartNet,
@@ -402,6 +427,7 @@ class AppState extends ChangeNotifier {
     };
     await _enqueue(id, doc);
     cart.clear();
+    cartRates.clear();
     notifyListeners();
     sync(); // fire and forget; stays queued if offline
     recordVisit(customer: doc['customer'] as String, outcome: 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
