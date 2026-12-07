@@ -19,6 +19,7 @@ class ItemsStep extends StatefulWidget {
 class _ItemsStepState extends State<ItemsStep> {
   String q = '';
   String group = 'All';
+  final _search = TextEditingController();
 
   Future<void> _scan(AppState s) async {
     final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScannerScreen()));
@@ -48,8 +49,7 @@ class _ItemsStepState extends State<ItemsStep> {
     final sellable = s.items.where((i) => s.onVan(i['item_code']) > 0 || s.cart.containsKey(i['item_code'])).toList();
     final groupNames = s.itemGroups.map((g) => g['name'] as String).where((g) => sellable.any((i) => i['item_group'] == g)).toList();
     final shown = sellable.where((i) {
-      if (group != 'All' && i['item_group'] != group) return false;
-      if (q.isEmpty) return true;
+      if (q.isEmpty) return group == 'All' || i['item_group'] == group;
       return '${i['item_name']} ${i['item_code']}'.toLowerCase().contains(q.toLowerCase());
     }).toList();
 
@@ -64,9 +64,10 @@ class _ItemsStepState extends State<ItemsStep> {
           child: Row(children: [
             Expanded(
               child: TextField(
+                controller: _search,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Search item or code',
+                  hintText: 'Find any item or code',
                   isDense: true,
                   filled: true,
                   fillColor: Colors.white,
@@ -91,57 +92,65 @@ class _ItemsStepState extends State<ItemsStep> {
             ),
           ]),
         ),
-        // ---------- item group chips ----------
-        SizedBox(
-          height: 56,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            children: ['All', ...groupNames].map((g) {
-              final on = g == group;
-              final count = g == 'All' ? sellable.length : sellable.where((i) => i['item_group'] == g).length;
-              final img = g == 'All' ? '' : s.groupImage(g);
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  selected: on,
-                  onSelected: (_) => setState(() => group = g),
-                  avatar: img.isEmpty
-                      ? const Icon(Icons.apps, size: 18)
-                      : CircleAvatar(backgroundImage: CachedNetworkImageProvider(img, headers: s.imageHeaders)),
-                  label: Text('$g  $count'),
-                  showCheckmark: false,
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        // ---------- items ----------
+        // ---------- item groups (side rail with pictures) + items ----------
         Expanded(
-          child: shown.isEmpty
-              ? const Center(child: Text('No items on the van for this filter', style: TextStyle(color: AppColors.muted)))
-              : switch (s.posLayout) {
-                  'list' => ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      itemCount: shown.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 6),
-                      itemBuilder: (_, i) => _ListRow(item: shown[i], onAdd: () => _add(s, shown[i]['item_code'])),
-                    ),
-                  'grid3' => GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      // ~3 columns on a phone, more on a tablet
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.66),
-                      itemCount: shown.length,
-                      itemBuilder: (_, i) => _Card(item: shown[i], compact: true, onAdd: () => _add(s, shown[i]['item_code'])),
-                    ),
-                  _ => GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      // 2 columns on a phone, 4-6 on a tablet
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.72),
-                      itemCount: shown.length,
-                      itemBuilder: (_, i) => _Card(item: shown[i], compact: false, onAdd: () => _add(s, shown[i]['item_code'])),
-                    ),
-                },
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _GroupRail(
+                groups: ['All', ...groupNames],
+                selected: q.isNotEmpty ? '' : group,
+                count: (g) => g == 'All' ? sellable.length : sellable.where((i) => i['item_group'] == g).length,
+                inCart: (g) => s.cart.entries
+                    .where((e) => g == 'All' || s.item(e.key)?['item_group'] == g)
+                    .fold<double>(0, (a, e) => a + e.value)
+                    .round(),
+                onTap: (g) => setState(() {
+                  group = g;
+                  if (q.isNotEmpty) {
+                    q = '';
+                    _search.clear();
+                  }
+                }),
+              ),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: q.isNotEmpty ? 'Search results' : (group == 'All' ? 'All items' : group),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      TextSpan(text: '  · ${shown.length} items', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted)),
+                    ])),
+                  ),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('No items on the van for this filter', style: TextStyle(color: AppColors.muted)))
+                        : switch (s.posLayout) {
+                            'list' => ListView.separated(
+                                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                                itemCount: shown.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                itemBuilder: (_, i) => _ListRow(item: shown[i], onAdd: () => _add(s, shown[i]['item_code'])),
+                              ),
+                            'grid3' => GridView.builder(
+                                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.62),
+                                itemCount: shown.length,
+                                itemBuilder: (_, i) => _Card(item: shown[i], compact: true, onAdd: () => _add(s, shown[i]['item_code'])),
+                              ),
+                            _ => GridView.builder(
+                                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.7),
+                                itemCount: shown.length,
+                                itemBuilder: (_, i) => _Card(item: shown[i], compact: false, onAdd: () => _add(s, shown[i]['item_code'])),
+                              ),
+                          },
+                  ),
+                ]),
+              ),
+            ]),
+          ),
         ),
       ]),
       // ---------- running total + next step ----------
@@ -338,6 +347,120 @@ class _ListRow extends StatelessWidget {
                 : IconButton.filledTonal(tooltip: 'Add', onPressed: onAdd, icon: const Icon(Icons.add)),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Item groups down the left side, each with the picture attached to the
+/// Item Group in ERPNext (coloured initials when it has none).
+class _GroupRail extends StatelessWidget {
+  final List<String> groups;
+  final String selected;
+  final int Function(String) count, inCart;
+  final ValueChanged<String> onTap;
+  const _GroupRail({required this.groups, required this.selected, required this.count, required this.inCart, required this.onTap});
+
+  static const _tints = [
+    (Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
+    (Color(0xFFFEF3C7), Color(0xFF92400E)),
+    (Color(0xFFD1FAE5), Color(0xFF047857)),
+    (Color(0xFFFCE7F3), Color(0xFF9D174D)),
+    (Color(0xFFEDE9FE), Color(0xFF5B21B6)),
+  ];
+
+  Widget _initials(String g, double size) {
+    final (bg, fg) = _tints[g.hashCode.abs() % _tints.length];
+    final words = g.replaceAll('&', ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+      alignment: Alignment.center,
+      child: Text(words.map((w) => w[0].toUpperCase()).join(), style: TextStyle(fontSize: size * 0.34, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final wide = MediaQuery.of(context).size.width >= 600;
+    final railW = wide ? 112.0 : 86.0, pic = wide ? 64.0 : 52.0;
+    return Container(
+      width: railW,
+      decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.only(topRight: Radius.circular(18), bottomRight: Radius.circular(18))),
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        itemCount: groups.length,
+        itemBuilder: (_, i) {
+          final g = groups[i];
+          final on = g == selected;
+          final img = g == 'All' ? '' : s.groupImage(g);
+          final n = inCart(g);
+          final picture = g == 'All'
+              ? Container(
+                  width: pic,
+                  height: pic,
+                  decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(16)),
+                  child: const Icon(Icons.apps_rounded, color: Colors.white, size: 26),
+                )
+              : img.isEmpty
+                  ? _initials(g, pic)
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: CachedNetworkImage(
+                        imageUrl: img,
+                        httpHeaders: s.imageHeaders,
+                        width: pic,
+                        height: pic,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(width: pic, height: pic, color: const Color(0xFFF3F4F6)),
+                        errorWidget: (_, __, ___) => _initials(g, pic),
+                      ),
+                    );
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Material(
+              color: on ? AppColors.accentBg : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => onTap(g),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  child: Column(children: [
+                    Stack(clipBehavior: Clip.none, children: [
+                      picture,
+                      if (n > 0 && g != 'All')
+                        Positioned(
+                          top: -5,
+                          right: -5,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 22),
+                            height: 22,
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(11), border: Border.all(color: Colors.white, width: 2)),
+                            alignment: Alignment.center,
+                            child: Text('$n', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                          ),
+                        ),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(
+                      g == 'All' ? 'All items' : g,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: wide ? 13 : 11.5, height: 1.15, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: on ? const Color(0xFF1D4ED8) : AppColors.muted),
+                    ),
+                    Text('${count(g)}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
