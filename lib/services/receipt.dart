@@ -209,7 +209,7 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
     if (trn.isNotEmpty) ...[RGap(0.3), RText('TRN : $trn', scale: 0.95)],
     RRule(dashed: true),
     RCols([ret ? 'Credit Note' : 'Tax Invoice', ret ? 'إشعار دائن' : 'فاتورة ضريبية'], [1, 1], [l, rt], scale: 1.6, bold: true),
-    if (doc['erp_status'] == 'Cancelled') RText('*** CANCELLED ***', bold: true),
+    if (AppState.isVoid(doc)) RText('*** ${doc['erp_status'].toString().toUpperCase()} ***', bold: true),
     RRule(dashed: true),
     RCols(['BILL # $number', DateFormat('dd/MMM/yyyy - h:mm:ss a').format(created)], [1, 1], [l, rt], scale: 0.95),
     RCols(['VAN : ${p['name'] ?? s.posProfile}', 'SALESMAN : ${(doc['user'] ?? s.user).toString().split('@').first.toUpperCase()}'], [1, 1], [l, rt], scale: 0.95),

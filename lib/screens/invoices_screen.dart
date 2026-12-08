@@ -96,7 +96,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     final st = s.invoiceStatus(d);
     final when = DateTime.tryParse((d['created'] ?? '').toString());
     final number = (d['name'] ?? '').toString().isNotEmpty ? d['name'].toString() : 'Not in ERPNext yet';
-    final cancelled = d['erp_status'] == 'Cancelled';
+    final cancelled = AppState.isVoid(d);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
@@ -148,7 +148,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
 
   void _details(BuildContext context, AppState s, Map<String, dynamic> d) {
     final lines = (d['lines'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    final cancelled = d['erp_status'] == 'Cancelled';
+    final cancelled = AppState.isVoid(d);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

@@ -266,8 +266,11 @@ class AppState extends ChangeNotifier {
 
   // ---------- today ----------
   List<Map<String, dynamic>> get todayDocs => localDocs.where((d) => d['date'] == today).toList();
-  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').fold(0.0, (a, d) => a + (d['grand'] as num)));
-  double get collectedToday => round(todayDocs.where((d) => d['kind'] == 'payment').fold(0.0, (a, d) => a + (d['amount'] as num)));
+  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).fold(0.0, (a, d) => a + (d['grand'] as num)));
+  /// Cancelled or deleted in ERPNext: left out of reports, dashboard and shift totals.
+  static bool isVoid(Map<String, dynamic> d) => d['erp_status'] == 'Cancelled' || d['erp_status'] == 'Deleted';
+
+  double get collectedToday => round(todayDocs.where((d) => d['kind'] == 'payment' && !isVoid(d)).fold(0.0, (a, d) => a + (d['amount'] as num)));
   bool visitedToday(String customer) => todayDocs.any((d) => d['customer'] == customer);
 
   // ================= pictures & POS layout =================
@@ -581,7 +584,7 @@ class AppState extends ChangeNotifier {
   }
 
   Map<String, dynamic> localTodayReport() {
-    final inv = todayDocs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').toList();
+    final inv = todayDocs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).toList();
     final items = <String, Map<String, dynamic>>{};
     for (final d in inv) {
       for (final l in LocalStore.list(d['lines'])) {
@@ -720,9 +723,9 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> localShiftSummary() {
     final name = shift!['name'];
     final docs = localDocs.where((d) => d['shift'] == name);
-    final invoices = docs.where((d) => d['kind'] == 'invoice' && d['erp_status'] != 'Cancelled').toList();
+    final invoices = docs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).toList();
     final received = <String, double>{};
-    for (final p in docs.where((d) => d['kind'] == 'payment')) {
+    for (final p in docs.where((d) => d['kind'] == 'payment' && !isVoid(d))) {
       received[p['mode']] = (received[p['mode']] ?? 0) + (p['amount'] as num).toDouble();
     }
     final opening = {for (final b in LocalStore.list(shift!['opening'])) b['mode'].toString(): ((b['amount'] ?? 0) as num).toDouble()};
@@ -842,6 +845,7 @@ class AppState extends ChangeNotifier {
         if (territory.isNotEmpty) 'territory': territory,
       }) as Map);
       await _mergeInvoices(d['invoices'] as List, d['cursor'] as String, firstRun: false);
+      await _applyRemoved(d);
 
       final bin = Map<String, dynamic>.from(d['bin'] as Map);
       if (bin.isNotEmpty) {
@@ -987,7 +991,7 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? _localByName(String? name) {
     if (name == null || name.isEmpty) return null;
     for (final d in localDocs) {
-      if (d['kind'] == 'invoice' && (d['name'] == name || d['amended_from_name'] == name)) return d;
+      if ((d['kind'] == 'invoice' || d['kind'] == 'payment') && (d['name'] == name || d['amended_from_name'] == name)) return d;
     }
     return null;
   }
@@ -1035,6 +1039,42 @@ class AppState extends ChangeNotifier {
       if (territory.isNotEmpty) 'territory': territory,
     }) as Map);
     await _mergeInvoices(res['invoices'] as List, res['cursor'] as String, firstRun: firstRun);
+    await _applyRemoved(res);
+  }
+
+  /// Van invoices / payments deleted or cancelled in ERPNext: marked on the
+  /// phone so reports, dashboard, balances and shift totals stop counting them.
+  Future<void> _applyRemoved(Map<String, dynamic> res) async {
+    final gone = <(String, String, String)>[]; // van_sales_id, name, status
+    for (final r in (res['deleted'] as List? ?? [])) {
+      gone.add(((r['van_sales_id'] ?? '').toString(), (r['name'] ?? '').toString(), 'Deleted'));
+    }
+    for (final r in (res['cancelled_payments'] as List? ?? [])) {
+      gone.add(((r['van_sales_id'] ?? '').toString(), (r['name'] ?? '').toString(), 'Cancelled'));
+    }
+    if (gone.isEmpty) return;
+    final list = List<Map<String, dynamic>>.from(notices);
+    var changed = false;
+    for (final (id, name, status) in gone) {
+      final d = (id.isNotEmpty ? localDoc(id) : null) ?? _localByName(name);
+      openInvoices.removeWhere((i) => i['name'] == name);
+      erpInvoices.remove(name);
+      if (d == null || d['erp_status'] == status) continue;
+      d['erp_status'] = status;
+      if (d['kind'] == 'invoice') d['outstanding'] = 0.0;
+      await LocalStore.docs.put(d['localId'], d);
+      list.add({
+        'at': DateTime.now().toIso8601String(),
+        'invoice': d['name'] ?? name,
+        'customer': d['customer'],
+        'text': '${d['kind'] == 'payment' ? 'Payment' : 'Invoice'} ${status.toLowerCase()} in ERPNext',
+        'seen': false,
+      });
+      changed = true;
+    }
+    notices = list.length > 50 ? list.sublist(list.length - 50) : list;
+    await LocalStore.master.putAll({'open_invoices': openInvoices, 'erp_invoices': erpInvoices, 'erp_notices': notices});
+    if (changed) notifyListeners();
   }
 
   /// Applies invoices that changed in ERPNext to the phone's data and records
@@ -1146,6 +1186,7 @@ class AppState extends ChangeNotifier {
     if (d['status'] != 'synced') return (label: 'Waiting to sync', kind: 'warn');
     final st = (d['erp_status'] ?? '').toString();
     if (st == 'Cancelled') return (label: 'Cancelled', kind: 'bad');
+    if (st == 'Deleted') return (label: 'Deleted in ERPNext', kind: 'bad');
     if (d['is_return'] == true || st == 'Return' || st == 'Credit Note Issued') return (label: st == 'Credit Note Issued' ? 'Returned' : 'Return', kind: 'neutral');
     final out = (d['outstanding'] as num?)?.toDouble();
     if (out == null) return (label: 'Saved', kind: 'good');
