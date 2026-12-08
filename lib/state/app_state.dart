@@ -1,4 +1,3 @@
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -64,8 +63,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- licence (checked by the van_sales app with the provider's licence server) ----------
+  static const appVersion = '1.0.0';
+  Map<String, dynamic> license = {};
+
+  /// Random ID for this phone, made once; the licence counts phones by it.
+  String get deviceId {
+    var id = LocalStore.settings.get('device_id') as String?;
+    if (id == null) {
+      id = const Uuid().v4();
+      LocalStore.settings.put('device_id', id);
+    }
+    return id;
+  }
+
+  /// Sites without the licence update send nothing: treat as fine.
+  bool get licenseReadOnly => license['read_only'] == true;
+  String get licenseMessage => (license['message'] ?? '').toString();
+  bool get licenseWarn => licenseReadOnly || licenseMessage.isNotEmpty;
+
+  Map<String, dynamic> get _deviceParams => {'device_id': deviceId, 'app_version': appVersion};
+
   void _loadMasters() {
     final m = LocalStore.master;
+    license = LocalStore.map(m.get('license'));
     profile = LocalStore.map(m.get('profile'));
     customers = LocalStore.list(m.get('customers'));
     items = LocalStore.list(m.get('items'));
@@ -840,12 +861,17 @@ class AppState extends ChangeNotifier {
       await _flushGps();
       if (LocalStore.queue.isNotEmpty) await _pushQueue();
       final d = Map<String, dynamic>.from(await client.call('van_sales.api.delta', {
+        ..._deviceParams,
         'pos_profile': posProfile,
         'since': cursor,
         if (territory.isNotEmpty) 'territory': territory,
       }) as Map);
       await _mergeInvoices(d['invoices'] as List, d['cursor'] as String, firstRun: false);
       await _applyRemoved(d);
+      if (d['license'] is Map) {
+        license = Map<String, dynamic>.from(d['license'] as Map);
+        await m.put('license', license);
+      }
 
       final bin = Map<String, dynamic>.from(d['bin'] as Map);
       if (bin.isNotEmpty) {
@@ -929,7 +955,7 @@ class AppState extends ChangeNotifier {
     final keys = LocalStore.queue.keys.toList();
     final ids = keys.map((k) => LocalStore.queue.get(k) as String).toList();
     final docs = ids.map((id) => LocalStore.map(LocalStore.docs.get(id))).toList();
-    final results = await client.post('van_sales.api.push', {'pos_profile': posProfile, 'docs': docs}) as List;
+    final results = await client.post('van_sales.api.push', {'pos_profile': posProfile, 'docs': docs, ..._deviceParams}) as List;
     String? firstError;
     for (final r in results.cast<Map>()) {
       final id = r['localId'] as String?;
@@ -1197,11 +1223,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> _pullMasters() async {
     final b = Map<String, dynamic>.from(
-      await client.call('van_sales.api.bootstrap', {'pos_profile': posProfile, if (territory.isNotEmpty) 'territory': territory}) as Map,
+      await client.call('van_sales.api.bootstrap', {'pos_profile': posProfile, if (territory.isNotEmpty) 'territory': territory, ..._deviceParams}) as Map,
     );
     double d(dynamic v) => (v as num? ?? 0).toDouble();
     await LocalStore.master.putAll({
       'profile': b['profile'],
+      'license': b['license'] ?? {},
       'customers': b['customers'],
       'items': b['items'],
       'item_groups': b['item_groups'] ?? [],

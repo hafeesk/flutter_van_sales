@@ -234,3 +234,51 @@ Future<void> confirmSignOut(BuildContext context) async {
   }
   await s.signOut(discard: choice == 'discard');
 }
+
+
+/// Stops new sales / collections when the licence is not valid.
+/// Returns true when the action may go ahead.
+bool licenseAllows(BuildContext context) {
+  final s = context.read<AppState>();
+  if (!s.licenseReadOnly) return true;
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.lock_outline, color: AppColors.bad, size: 36),
+      title: const Text('Licence not valid'),
+      content: Text('${s.licenseMessage.isEmpty ? 'The Van Sales licence is not valid.' : s.licenseMessage}\n\n'
+          'Sales already saved on this phone are still sent to ERPNext. Contact your app provider to renew.'),
+      actions: [FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ),
+  );
+  return false;
+}
+
+/// Home banner: licence ending soon (amber) or not valid (red).
+class LicenseBanner extends StatelessWidget {
+  const LicenseBanner({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    if (!s.licenseWarn) return const SizedBox.shrink();
+    final bad = s.licenseReadOnly;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: bad ? AppColors.badBg : AppColors.warnBg, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          Icon(bad ? Icons.lock_outline : Icons.schedule, color: bad ? AppColors.bad : AppColors.warn),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(bad ? 'Licence not valid — new sales are stopped' : 'Licence ending soon',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: bad ? AppColors.bad : AppColors.ink)),
+              if (s.licenseMessage.isNotEmpty) Text(s.licenseMessage, style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}

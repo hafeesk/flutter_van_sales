@@ -56,6 +56,7 @@ class _CollectScreenState extends State<CollectScreen> {
   }
 
   Future<void> _confirm(AppState s, String customer, List<Map<String, dynamic>> open, double total) async {
+    if (!licenseAllows(context)) return;
     final amount = _num(_amount.text);
     if (amount <= 0) return toast(context, 'Enter the amount received', error: true);
     if (_mode == null) return toast(context, 'Choose how they paid', error: true);

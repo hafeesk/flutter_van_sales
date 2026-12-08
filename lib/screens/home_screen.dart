@@ -135,6 +135,7 @@ class HomeScreen extends StatelessWidget {
                       ]),
                     ),
                   )),
+              const LicenseBanner(),
               // ---------- changes made in ERPNext ----------
               if (s.unseenNotices > 0)
                 Padding(

@@ -12,6 +12,7 @@ import 'widgets.dart';
 
 /// Starts a sale. With [customer] it skips step 1 and opens the item grid.
 void startSale(BuildContext context, {String? customer}) {
+  if (!licenseAllows(context)) return;
   final s = context.read<AppState>();
   if (customer != null) {
     if (s.cartCustomer != customer) s.clearCart();
