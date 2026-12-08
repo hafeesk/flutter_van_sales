@@ -83,13 +83,13 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                   crossAxisSpacing: 10,
                   childAspectRatio: 1.7,
                   children: [
-                    _kpi('Sold', s.money(sold),
+                    _kpi('sold', 'Sold', s.money(sold),
                         change == null ? '${r['invoices']} invoices' : '${change >= 0 ? '▲' : '▼'} ${change.abs().toStringAsFixed(0)}% vs before',
                         change == null ? AppColors.muted : change >= 0 ? AppColors.good : AppColors.bad),
-                    _kpi('Collected', s.money(r['collected'] as num),
+                    _kpi('collected', 'Collected', s.money(r['collected'] as num),
                         sold > 0 ? '${((r['collected'] as num) / sold * 100).clamp(0, 999).toStringAsFixed(0)}% of sales' : '', AppColors.muted),
-                    _kpi('Credit given', s.money(r['credit_given'] as num), '${r['on_account']} invoices on account', AppColors.muted),
-                    _kpi('Shops visited', '${r['shops_visited']}', '${r['no_sale_visits']} no-sale visits', AppColors.muted),
+                    _kpi('credit', 'Credit given', s.money(r['credit_given'] as num), '${r['on_account']} invoices on account', AppColors.muted),
+                    _kpi('visits', 'Shops visited', '${r['shops_visited']}', '${r['no_sale_visits']} no-sale visits', AppColors.muted),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -102,7 +102,10 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                     const Text('Best sellers', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     if (best.isEmpty) const Text('No sales yet', style: TextStyle(color: AppColors.muted)),
-                    ...best.map((b) => Padding(
+                    ...best.map((b) => InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _open('item', (b['item_name'] ?? b['item_code']).toString(), itemCode: b['item_code'].toString()),
+                          child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(children: [
                             ItemPicture(item: s.item(b['item_code'].toString()) ?? b, width: 40, height: 40, radius: BorderRadius.circular(10)),
@@ -114,8 +117,9 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                               ]),
                             ),
                             Text(s.money(b['amount'] as num), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                            const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
                           ]),
-                        )),
+                        ))),
                   ]),
                 ),
               ]);
@@ -132,14 +136,27 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     );
   }
 
-  Widget _kpi(String label, String value, String sub, Color subColor) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          FittedBox(child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subColor)),
-        ]),
+  void _open(String kind, String title, {String? itemCode}) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => ReportDetailScreen(period: period, kind: kind, title: title, itemCode: itemCode)));
+
+  Widget _kpi(String kind, String label, String value, String sub, Color subColor) => Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _open(kind, label),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Row(children: [
+                Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.muted))),
+                const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+              ]),
+              FittedBox(child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subColor)),
+            ]),
+          ),
+        ),
       );
 
   Widget _link(String label, VoidCallback onTap) => Material(
@@ -296,4 +313,119 @@ class BalancesScreen extends StatelessWidget {
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
         Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
       ]);
+}
+
+
+/// The documents behind one number on My reports.
+class ReportDetailScreen extends StatefulWidget {
+  final String period, kind, title;
+  final String? itemCode;
+  const ReportDetailScreen({super.key, required this.period, required this.kind, required this.title, this.itemCode});
+  @override
+  State<ReportDetailScreen> createState() => _ReportDetailScreenState();
+}
+
+class _ReportDetailScreenState extends State<ReportDetailScreen> {
+  late Future<Map<String, dynamic>> _data = context.read<AppState>().reportDetails(widget.period, widget.kind, itemCode: widget.itemCode);
+  String? _filter; // visits: outcome filter
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final when = switch (widget.period) { 'week' => 'This week', 'month' => 'This month', _ => 'Today' };
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+          Text(when, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+        ]),
+      ),
+      body: FutureBuilder<Map<String, dynamic>>(
+        future: _data,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          final r = snap.data ?? {'rows': []};
+          var rows = (r['rows'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          final outcomes = rows.map((e) => (e['outcome'] ?? '').toString()).where((o) => o.isNotEmpty).toSet().toList()..sort();
+          if (_filter != null) rows = rows.where((e) => e['outcome'] == _filter).toList();
+          final total = rows.fold<double>(0, (a, e) => a + ((e['amount'] ?? 0) as num).toDouble());
+          final qty = rows.fold<double>(0, (a, e) => a + ((e['qty'] ?? 0) as num).toDouble());
+          final isVisits = widget.kind == 'visits' || widget.kind == 'no_sale';
+          return RefreshIndicator(
+            onRefresh: () async => setState(() => _data = s.reportDetails(widget.period, widget.kind, itemCode: widget.itemCode)),
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              if (r['online'] != true)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text('Offline — from this phone only', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: AppColors.accentBg, borderRadius: BorderRadius.circular(16)),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                      isVisits ? '${rows.length} visits' : widget.kind == 'item' ? '${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 2)} sold in ${rows.length} invoices' : '${rows.length} documents',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
+                    ),
+                  ),
+                  if (!isVisits || total > 0) Text('${s.money(total)} ${s.currency}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                ]),
+              ),
+              if (isVisits && outcomes.length > 1) ...[
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  ChoiceChip(label: const Text('All'), selected: _filter == null, onSelected: (_) => setState(() => _filter = null)),
+                  for (final o in outcomes) ChoiceChip(label: Text(o), selected: _filter == o, onSelected: (_) => setState(() => _filter = o)),
+                ]),
+              ],
+              const SizedBox(height: 10),
+              if (rows.isEmpty)
+                const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Nothing here yet', style: TextStyle(color: AppColors.muted)))),
+              ...rows.map((e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text((e['title'] ?? '').toString(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 2),
+                            Text(_sub(s, e), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                          ]),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          if (((e['amount'] ?? 0) as num) != 0) Text(s.money(e['amount'] as num), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                          if (e['outcome'] != null)
+                            StatusChip(e['outcome'].toString(), e['outcome'] == 'No sale' ? 'warn' : 'good')
+                          else if (((e['outstanding'] ?? 0) as num) > 0)
+                            StatusChip('Owes ${s.money(e['outstanding'] as num)}', 'warn')
+                          else if (e['status'] != null)
+                            StatusChip(e['status'].toString(), e['status'] == 'Credit' || e['status'] == 'Overdue' ? 'warn' : 'good'),
+                        ]),
+                      ]),
+                    ),
+                  )),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+
+  String _sub(AppState s, Map<String, dynamic> e) {
+    final date = DateTime.tryParse((e['date'] ?? '').toString());
+    final parts = <String>[
+      if (date != null) DateFormat('d MMM').format(date) + ((e['time'] ?? '').toString().isEmpty ? '' : ' ${e['time']}'),
+      if ((e['ref'] ?? '').toString().isNotEmpty) e['ref'].toString(),
+      if ((e['mode'] ?? '').toString().isNotEmpty) e['mode'].toString(),
+      if ((e['reference_no'] ?? '').toString().isNotEmpty) 'Ref ${e['reference_no']}',
+      if (((e['on_account'] ?? 0) as num) > 0) 'On account ${s.money(e['on_account'] as num)}',
+      if (e['qty'] != null) '${(e['qty'] as num).toStringAsFixed((e['qty'] as num) % 1 == 0 ? 0 : 2)} × ${s.money((e['rate'] ?? 0) as num)}',
+      if ((e['reason'] ?? '').toString().isNotEmpty) e['reason'].toString(),
+    ];
+    return parts.join(' · ');
+  }
 }

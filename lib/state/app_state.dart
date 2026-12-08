@@ -594,6 +594,87 @@ class AppState extends ChangeNotifier {
   }
 
   // ================= driver reports =================
+  /// Rows behind a number on My reports. kind: sold | collected | credit |
+  /// visits | no_sale | item. Offline: worked out from this phone's documents.
+  Future<Map<String, dynamic>> reportDetails(String period, String kind, {String? itemCode}) async {
+    try {
+      final r = await client.call('van_sales.api.my_report_details',
+          {'pos_profile': posProfile, 'period': period, 'kind': kind, if (itemCode != null) 'item_code': itemCode});
+      return {...Map<String, dynamic>.from(r as Map), 'online': true};
+    } catch (_) {
+      return {'rows': _localDetails(period, kind, itemCode), 'online': false};
+    }
+  }
+
+  List<Map<String, dynamic>> _localDetails(String period, String kind, String? itemCode) {
+    final now = DateTime.now();
+    final from = period == 'week'
+        ? now.subtract(const Duration(days: 6))
+        : period == 'month'
+            ? DateTime(now.year, now.month, 1)
+            : now;
+    final start = _day.format(from);
+    bool inRange(Map<String, dynamic> d) => (d['date'] ?? '').toString().compareTo(start) >= 0 && (d['date'] ?? '').toString().compareTo(today) <= 0;
+    String time(Map<String, dynamic> d) => (d['created'] ?? d['visited_at'] ?? '').toString().length >= 16 ? (d['created'] ?? d['visited_at']).toString().substring(11, 16) : '';
+    final docs = localDocs.where(inRange).toList()..sort((a, b) => (b['created'] ?? b['visited_at'] ?? '').toString().compareTo((a['created'] ?? a['visited_at'] ?? '').toString()));
+    final invoices = docs.where((d) => d['kind'] == 'invoice' && !isVoid(d) && d['is_return'] != true);
+    switch (kind) {
+      case 'sold':
+      case 'credit':
+        return invoices
+            .where((d) => kind == 'sold' || d['on_credit'] == true)
+            .map((d) => {
+                  'title': customerName(d['customer']),
+                  'ref': d['name'] ?? 'Not synced yet',
+                  'date': d['date'],
+                  'time': time(d),
+                  'amount': (d['grand'] as num).toDouble(),
+                  'status': d['on_credit'] == true ? 'Credit' : 'Paid',
+                })
+            .toList();
+      case 'collected':
+        return docs
+            .where((d) => d['kind'] == 'payment' && !isVoid(d))
+            .map((d) => {
+                  'title': customerName(d['customer']),
+                  'ref': d['name'] ?? 'Not synced yet',
+                  'date': d['date'],
+                  'time': time(d),
+                  'amount': (d['amount'] as num).toDouble(),
+                  'mode': d['mode'],
+                  'reference_no': d['reference_no'],
+                })
+            .toList();
+      case 'visits':
+      case 'no_sale':
+        return docs
+            .where((d) => d['kind'] == 'visit' && (kind == 'visits' || d['outcome'] == 'No sale'))
+            .map((d) => {
+                  'title': customerName(d['customer']),
+                  'date': d['date'],
+                  'time': time(d),
+                  'amount': ((d['amount'] ?? 0) as num).toDouble(),
+                  'outcome': d['outcome'],
+                  'reason': d['reason'],
+                })
+            .toList();
+      case 'item':
+        return [
+          for (final d in invoices)
+            for (final l in LocalStore.list(d['lines']).where((l) => l['item_code'] == itemCode))
+              {
+                'title': customerName(d['customer']),
+                'ref': d['name'] ?? 'Not synced yet',
+                'date': d['date'],
+                'qty': (l['qty'] as num).toDouble(),
+                'rate': (l['rate'] as num).toDouble(),
+                'amount': (l['amount'] as num).toDouble(),
+              }
+        ];
+    }
+    return [];
+  }
+
   /// From ERPNext (today / week / month). Offline: today's numbers from the phone.
   Future<Map<String, dynamic>> myReport(String period) async {
     try {
