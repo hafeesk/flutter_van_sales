@@ -18,7 +18,7 @@ import 'sync_screen.dart';
 import 'print_preview.dart';
 import 'widgets.dart';
 
-/// Friendly home: next stop with one big "Start sale", today's progress,
+/// Friendly home: blue hero header (sales today, shops ring, status chips)
 /// and four big tiles.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -52,7 +52,9 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final next = s.nextStop;
+    final owe = s.customers.where((c) => s.outstanding(c['name']) > 0).toList();
+    final invoicesToday = s.todayDocs.where((d) => d['kind'] == 'invoice' && !AppState.isVoid(d)).length;
+    final oweTotal = owe.fold(0.0, (a, c) => a + s.outstanding(c['name']));
     final total = s.customers.length;
     final visited = s.visitedCount;
     final lowCount = s.items.where((i) => s.onVan(i['item_code']) > 0 && s.onVan(i['item_code']) <= s.lowStockAt).length;
@@ -75,40 +77,109 @@ class HomeScreen extends StatelessWidget {
       body: RefreshIndicator(
         onRefresh: s.sync,
         child: ListView(padding: EdgeInsets.zero, children: [
-          // ---------- greeting ----------
+          // ---------- hero header ----------
           Container(
-            color: Colors.white,
-            padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 12, 8, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: const TextStyle(fontSize: 14, color: AppColors.muted))),
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Tracker.running ? const RouteMapScreen() : const LocationScreen())),
-                  child: StatusChip(Tracker.running ? 'Tracking on' : 'Tracking off', Tracker.running ? 'good' : 'neutral'),
-                ),
-                const SizedBox(width: 6),
-                InkWell(borderRadius: BorderRadius.circular(999), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen())), child: StatusChip(syncText, syncKind)),
-                PopupMenuButton<String>(
-                  tooltip: 'More',
-                  onSelected: (v) => _menu(context, s, v),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'invoices', child: Text('Invoices')),
-                    PopupMenuItem(value: 'route', child: Text('Full route list')),
-                    PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
-                    PopupMenuItem(value: 'reprint_dn', child: Text('Reprint last delivery note')),
-                    PopupMenuItem(value: 'printer', child: Text('Printer')),
-                    PopupMenuItem(value: 'out', child: Text('Sign out')),
-                  ],
-                ),
-              ]),
-              const SizedBox(height: 4),
-              Text('$hello, ${s.user.split(' ').first}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
-              const SizedBox(height: 4),
-              Text(
-                '${s.profile['name'] ?? s.posProfile}${s.territory.isEmpty ? '' : ' · ${s.territory} route'}'
-                '${start == null ? '' : ' · shift open since ${DateFormat('HH:mm').format(start)}'}',
-                style: const TextStyle(fontSize: 14, color: AppColors.muted),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF3B82F6)],
+                stops: [0, .6, 1],
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(children: [
+              Positioned(right: -60, top: -60, child: _circle(220, .08)),
+              Positioned(right: 40, top: 70 + MediaQuery.of(context).padding.top, child: _circle(120, .06)),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 8, 24),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: Colors.white,
+                      child: Text(_initials(s.user), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF1D4ED8))),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                        Text('$hello, ${s.user.split(' ').first}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ]),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'More',
+                      icon: const Icon(Icons.more_vert, color: Colors.white),
+                      onSelected: (v) => _menu(context, s, v),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'invoices', child: Text('Invoices')),
+                        PopupMenuItem(value: 'route', child: Text('Full route list')),
+                        PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
+                        PopupMenuItem(value: 'reprint_dn', child: Text('Reprint last delivery note')),
+                        PopupMenuItem(value: 'printer', child: Text('Printer')),
+                        PopupMenuItem(value: 'out', child: Text('Sign out')),
+                      ],
+                    ),
+                  ]),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Sold today', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text.rich(TextSpan(children: [
+                              TextSpan(text: s.money(s.salesToday), style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                              TextSpan(text: '  ${s.currency}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white70)),
+                            ]), style: const TextStyle(color: Colors.white)),
+                          ),
+                          Text(
+                            '${s.profile['name'] ?? s.posProfile}${s.territory.isEmpty ? '' : ' · ${s.territory}'}'
+                            '${start == null ? '' : ' · since ${DateFormat('HH:mm').format(start)}'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFBBF7D0)),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: 76,
+                        height: 76,
+                        child: Stack(alignment: Alignment.center, children: [
+                          SizedBox(
+                            width: 68,
+                            height: 68,
+                            child: CircularProgressIndicator(
+                              value: total == 0 ? 0 : visited / total,
+                              strokeWidth: 8,
+                              strokeCap: StrokeCap.round,
+                              color: Colors.white,
+                              backgroundColor: Colors.white24,
+                            ),
+                          ),
+                          Column(mainAxisSize: MainAxisSize.min, children: [
+                            Text('$visited/$total', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+                            const Text('shops', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white70)),
+                          ]),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    _chip('Collected ${s.money(s.collectedToday)}', null, null),
+                    _chip(syncText, syncKind == 'good' ? const Color(0xFF4ADE80) : syncKind == 'bad' ? const Color(0xFFF87171) : const Color(0xFFFBBF24),
+                        () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()))),
+                    _chip(Tracker.running ? 'GPS on' : 'GPS off', null,
+                        () => Navigator.push(context, MaterialPageRoute(builder: (_) => Tracker.running ? const RouteMapScreen() : const LocationScreen()))),
+                  ]),
+                ]),
               ),
             ]),
           ),
@@ -164,106 +235,30 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              // ---------- next stop ----------
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(20)),
-                child: next == null
-                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('ROUTE DONE', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, letterSpacing: .6, fontSize: 13)),
-                        const SizedBox(height: 6),
-                        const Text('Every shop is visited 🎉', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF1D4ED8)),
-                          onPressed: () => startSale(context),
-                          child: const Text('Sell to another customer'),
-                        ),
-                      ])
-                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('NEXT STOP · ${visited + 1} OF $total',
-                            style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, letterSpacing: .6, fontSize: 13)),
-                        const SizedBox(height: 6),
-                        Text(next['customer_name'] ?? next['name'], style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 2),
-                        Text(
-                          s.outstanding(next['name']) > 0 ? 'Owes ${s.money(s.outstanding(next['name']))} ${s.currency}' : (next['mobile_no'] ?? 'Nothing owed'),
-                          style: const TextStyle(color: Colors.white, fontSize: 14),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF1D4ED8)),
-                              onPressed: () => startSale(context, customer: next['name']),
-                              icon: const Icon(Icons.shopping_cart_outlined),
-                              label: const Text('Start sale'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 80,
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                side: const BorderSide(color: Colors.white54, width: 2),
-                                padding: EdgeInsets.zero,
-                              ),
-                              onPressed: () => _noSale(context, s, next),
-                              child: const Text('No sale', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
-                            ),
-                          ),
-                        ]),
-                      ]),
-              ),
-              const SizedBox(height: 12),
-              // ---------- today ----------
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    const Expanded(child: Text('Today', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
-                    Text('$visited of $total shops visited', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                  ]),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(
-                      value: total == 0 ? 0 : visited / total,
-                      minHeight: 10,
-                      backgroundColor: const Color(0xFFE2E8F0),
-                      color: const Color(0xFF10B981),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: _bigNumber('Sold', s.money(s.salesToday))),
-                    Expanded(child: _bigNumber('Money collected', s.money(s.collectedToday))),
-                  ]),
-                ]),
-              ),
-              const SizedBox(height: 12),
+              Row(children: [
+                const Expanded(child: Text('Quick actions', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                Text('${s.profile['name'] ?? s.posProfile}', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+              ]),
+              const SizedBox(height: 10),
               // ---------- tiles ----------
               GridView.count(
-                crossAxisCount: MediaQuery.of(context).size.width > 700 ? 6 : 3,
+                crossAxisCount: MediaQuery.of(context).size.width > 700 ? 3 : 2,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: 1.0,
+                childAspectRatio: 1.4,
                 children: [
-                  _Tile(Icons.shopping_cart_outlined, 'New sale', const Color(0xFF1D4ED8), const Color(0xFFDBEAFE), () => startSale(context)),
-                  _Tile(Icons.payments_outlined, 'Collect', AppColors.good, AppColors.goodBg,
+                  _Tile(Icons.shopping_cart_outlined, 'New sale', 'Pick a shop', const [Color(0xFF2563EB), Color(0xFF1D4ED8)], () => startSale(context)),
+                  _Tile(Icons.payments_outlined, 'Collect', owe.isEmpty ? 'Nobody owes' : '${owe.length} owe ${s.money(oweTotal)}', const [Color(0xFF059669), Color(0xFF047857)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()))),
-                  _Tile(Icons.inventory_2_outlined, 'Van stock', AppColors.warn, AppColors.warnBg,
-                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockScreen())),
-                      badge: lowCount > 0 ? '$lowCount' : null),
-                  _Tile(Icons.bar_chart_rounded, 'My reports', const Color(0xFF7C3AED), const Color(0xFFEDE9FE),
+                  _Tile(Icons.inventory_2_outlined, 'Van stock', lowCount > 0 ? '$lowCount running low' : 'All good', const [Color(0xFFD97706), Color(0xFFB45309)],
+                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockScreen()))),
+                  _Tile(Icons.bar_chart_rounded, 'My reports', '$invoicesToday invoices today', const [Color(0xFF7C3AED), Color(0xFF6D28D9)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyReportsScreen()))),
-                  _Tile(Icons.map_outlined, 'Route map', const Color(0xFF0E7490), const Color(0xFFCFFAFE),
+                  _Tile(Icons.map_outlined, 'Route map', '$visited of $total shops', const [Color(0xFF0891B2), Color(0xFF0E7490)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteMapScreen()))),
-                  _Tile(Icons.nightlight_outlined, 'End my day', const Color(0xFF334155), const Color(0xFFF1F5F9),
+                  _Tile(Icons.nightlight_outlined, 'End my day', 'Close shift', const [Color(0xFF334155), Color(0xFF1E293B)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloseShiftScreen()))),
                 ],
               ),
@@ -274,7 +269,7 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _noSale(BuildContext context, AppState s, Map<String, dynamic> customer) async {
+  static Future<void> noSale(BuildContext context, AppState s, Map<String, dynamic> customer) async {
     const reasons = ['Shop closed', 'Owner not there', 'No order today', 'Has enough stock', 'Will come later', 'Other'];
     String? picked = reasons.first;
     final ok = await showModalBottomSheet<bool>(
@@ -329,43 +324,80 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Widget _bigNumber(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-        FittedBox(child: Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
-      ]);
 }
 
 class _Tile extends StatelessWidget {
   final IconData icon;
-  final String label;
-  final Color fg, bg;
+  final String label, hint;
+  final List<Color> colors;
   final VoidCallback onTap;
-  final String? badge;
-  const _Tile(this.icon, this.label, this.fg, this.bg, this.onTap, {this.badge});
+  const _Tile(this.icon, this.label, this.hint, this.colors, this.onTap);
   @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: fg),
-              ),
-              Row(children: [
-                Flexible(child: Text(label, maxLines: 2, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.15))),
-                if (badge != null) ...[const SizedBox(width: 6), StatusChip(badge!, 'warn')],
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [
+            BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1)),
+            BoxShadow(color: Color(0x0D0F172A), blurRadius: 16, offset: Offset(0, 6)),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [BoxShadow(color: colors.first.withValues(alpha: .33), blurRadius: 14, offset: const Offset(0, 6))],
+                  ),
+                  child: Icon(icon, color: Colors.white),
+                ),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.muted)),
+                ]),
               ]),
-            ]),
+            ),
           ),
         ),
       );
+}
+
+Widget _circle(double size, double opacity) => IgnorePointer(
+      child: Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: opacity))),
+    );
+
+Widget _chip(String text, Color? dot, VoidCallback? onTap) => Material(
+      color: Colors.white.withValues(alpha: .16),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (dot != null) ...[
+              Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+            ],
+            Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+          ]),
+        ),
+      ),
+    );
+
+String _initials(String name) {
+  final parts = name.replaceAll(RegExp(r'@.*'), '').split(RegExp(r'[\s._-]+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  return (parts.first[0] + (parts.length > 1 ? parts[1][0] : '')).toUpperCase();
 }
 
 /// Whole route as a simple list (menu › Full route list).
@@ -397,6 +429,7 @@ class RouteScreen extends StatelessWidget {
               subtitle: Text(s.outstanding(c['name']) > 0 ? 'Owes ${s.money(s.outstanding(c['name']))}' : (c['mobile_no'] ?? '')),
               trailing: StatusChip(st.label, st.kind),
               onTap: () => startSale(context, customer: c['name']),
+              onLongPress: done ? null : () => HomeScreen.noSale(context, s, c),
             ),
           );
         },
