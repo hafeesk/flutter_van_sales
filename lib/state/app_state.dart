@@ -74,8 +74,10 @@ class AppState extends ChangeNotifier {
     barcodes = Map<String, String>.from((m.get('barcodes') ?? {}) as Map);
     binQty = Map<String, double>.from((m.get('bin') ?? {}) as Map);
     openInvoices = LocalStore.list(m.get('open_invoices'));
-    erpInvoices = LocalStore.map(m.get('erp_invoices'));
-    notices = LocalStore.list(m.get('erp_notices'));
+    // only invoices made in the van are kept (drop ERPNext-made ones cached before)
+    erpInvoices = LocalStore.map(m.get('erp_invoices'))..removeWhere((_, v) => ((v as Map)['van_sales_id'] ?? '').toString().isEmpty && (v['amended_from'] ?? '').toString().isEmpty);
+    final vanNames = localDocs.where((d) => d['kind'] == 'invoice').expand((d) => [d['name'], d['amended_from_name']]).whereType<Object>().map((e) => e.toString()).toSet();
+    notices = LocalStore.list(m.get('erp_notices'))..removeWhere((n) => !vanNames.contains((n['invoice'] ?? '').toString()));
     final sh = m.get('shift');
     shift = sh == null ? null : LocalStore.map(sh);
     final ls = m.get('last_sync');
@@ -1048,7 +1050,6 @@ class AppState extends ChangeNotifier {
 
     for (final raw in invoices) {
       final inv = Map<String, dynamic>.from(raw as Map);
-      final prev = all[inv['name']] == null ? null : Map<String, dynamic>.from(all[inv['name']] as Map);
       all[inv['name']] = inv;
 
       // 1. invoice made on this phone (or its amendment made in ERPNext)
@@ -1073,14 +1074,8 @@ class AppState extends ChangeNotifier {
         continue;
       }
 
-      // 2. invoice made directly in ERPNext
-      if (prev == null && inv['docstatus'] == 1) {
-        note(inv, inv['is_return'] == 1 ? 'Return / credit note created in ERPNext' : 'New invoice created in ERPNext');
-      } else if (prev != null && prev['docstatus'] == 1 && inv['docstatus'] == 2) {
-        note(inv, 'Cancelled in ERPNext');
-      } else if (prev != null && ((prev['grand_total'] as num) - (inv['grand_total'] as num)).abs() >= 0.0005) {
-        note(inv, 'Amount changed in ERPNext: ${money(prev['grand_total'] as num)} → ${money(inv['grand_total'] as num)}');
-      }
+      // 2. invoice made directly in ERPNext: not brought into the van app
+      all.remove(inv['name']);
     }
 
     // keep ~45 days and the last 50 notices
@@ -1116,17 +1111,10 @@ class AppState extends ChangeNotifier {
   /// Every invoice for the Invoices screen: made on this phone + made in ERPNext.
   List<Map<String, dynamic>> get allInvoices {
     final out = <Map<String, dynamic>>[];
-    final linked = <String>{};
     for (final d in localDocs.where((d) => d['kind'] == 'invoice')) {
-      if (d['name'] != null) linked.add(d['name'].toString());
-      if (d['amended_from_name'] != null) linked.add(d['amended_from_name'].toString());
       out.add({...d, 'source': 'van'});
     }
-    for (final v in erpInvoices.values) {
-      final inv = Map<String, dynamic>.from(v as Map);
-      if (linked.contains(inv['name']) || (inv['van_sales_id'] ?? '').toString().isNotEmpty) continue;
-      out.add(erpToDoc(inv));
-    }
+    // invoices made directly in ERPNext are not shown in the van app
     out.sort((a, b) => (b['created'] ?? '').toString().compareTo((a['created'] ?? '').toString()));
     return out;
   }
