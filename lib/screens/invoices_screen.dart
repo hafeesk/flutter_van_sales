@@ -4,8 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
-import 'invoice_screen.dart';
-import 'print_preview.dart';
+import 'doc_details.dart';
 import 'widgets.dart';
 
 /// All invoices: made on this phone ("Van") and made in ERPNext ("ERPNext"),
@@ -104,7 +103,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => _details(context, s, d),
+          onTap: () => showInvoiceDetails(context, d),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,76 +130,6 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               ],
             ]),
           ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _print(BuildContext context, AppState s, Map<String, dynamic> d, {required bool delivery}) async {
-    Navigator.pop(context);
-    try {
-      final ok = await printWithPreview(context, invoiceDocs(s, d, what: delivery ? 'delivery' : 'invoice'), copies: 1);
-      if (ok && context.mounted) toast(context, delivery ? 'Delivery note printed' : 'Invoice printed');
-    } catch (e) {
-      if (context.mounted) toast(context, e.toString(), error: true);
-    }
-  }
-
-  void _details(BuildContext context, AppState s, Map<String, dynamic> d) {
-    final lines = (d['lines'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    final cancelled = AppState.isVoid(d);
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-            Text(s.customerName(d['customer']), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            Text((d['name'] ?? 'Not in ERPNext yet').toString(), style: const TextStyle(color: AppColors.muted)),
-            const SizedBox(height: 12),
-            ...lines.map((l) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(children: [
-                    ItemPicture(item: s.item(l['item_code'].toString()) ?? l, width: 44, height: 44, radius: BorderRadius.circular(10)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text('${l['item_name'] ?? l['item_code']}\n${(l['qty'] as num).toStringAsFixed(0)} × ${s.money(l['rate'] as num)}',
-                          style: const TextStyle(fontSize: 14)),
-                    ),
-                    Text(s.money(l['amount'] as num), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ]),
-                )),
-            const Divider(),
-            Row(children: [
-              const Expanded(child: Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-              Text('${s.money(d['grand'] as num)} ${s.currency}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            ]),
-            if (d['outstanding'] != null)
-              Text('Still to pay ${s.money(d['outstanding'] as num)}', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.muted)),
-            const SizedBox(height: 16),
-            if (cancelled)
-              const FilledButton(onPressed: null, child: Text('Cancelled — cannot print'))
-            else
-              Row(children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => _print(context, s, d, delivery: false),
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    label: const Text('Invoice'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _print(context, s, d, delivery: true),
-                    icon: const Icon(Icons.local_shipping_outlined),
-                    label: const Text('Delivery note'),
-                  ),
-                ),
-              ]),
-          ]),
         ),
       ),
     );

@@ -606,6 +606,43 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Full document for a report row: from the phone when it was made here,
+  /// otherwise fetched from ERPNext. Null when it can't be found / no signal.
+  Future<Map<String, dynamic>?> docForRow(Map<String, dynamic> row) async {
+    final ids = [row['localId'], row['van_sales_id']].whereType<Object>().map((e) => e.toString()).where((e) => e.isNotEmpty);
+    for (final id in ids) {
+      final d = localDoc(id);
+      if (d != null) return d;
+    }
+    final ref = (row['ref'] ?? '').toString();
+    if (ref.isEmpty || ref == 'Not synced yet') return null;
+    final mine = localDocs.where((d) => d['name'] == ref).firstOrNull;
+    if (mine != null) return mine;
+    if (row['doctype'] == 'Payment Entry') {
+      final pe = await client.getDoc('Payment Entry', ref);
+      return {
+        'kind': 'payment',
+        'source': 'erpnext',
+        'localId': pe['name'],
+        'name': pe['name'],
+        'customer': pe['party'],
+        'date': pe['posting_date'],
+        'created': '${pe['posting_date']}T${(pe['creation'] ?? '').toString().length >= 19 ? pe['creation'].toString().substring(11, 19) : '00:00:00'}',
+        'amount': (pe['paid_amount'] as num).toDouble(),
+        'mode': pe['mode_of_payment'],
+        'reference_no': pe['reference_no'] ?? '',
+        'allocations': [
+          for (final r in (pe['references'] as List? ?? []))
+            {'ref': r['reference_name'], 'label': r['reference_name'], 'amount': ((r['allocated_amount'] ?? 0) as num).toDouble()}
+        ],
+        'status': 'synced',
+        'erp_status': pe['docstatus'] == 2 ? 'Cancelled' : null,
+        'user': pe['owner'],
+      };
+    }
+    return erpToDoc(await client.getDoc('Sales Invoice', ref));
+  }
+
   List<Map<String, dynamic>> _localDetails(String period, String kind, String? itemCode) {
     final now = DateTime.now();
     final from = period == 'week'
@@ -626,6 +663,8 @@ class AppState extends ChangeNotifier {
             .map((d) => {
                   'title': customerName(d['customer']),
                   'ref': d['name'] ?? 'Not synced yet',
+                  'localId': d['localId'],
+                  'doctype': 'Sales Invoice',
                   'date': d['date'],
                   'time': time(d),
                   'amount': (d['grand'] as num).toDouble(),
@@ -638,6 +677,8 @@ class AppState extends ChangeNotifier {
             .map((d) => {
                   'title': customerName(d['customer']),
                   'ref': d['name'] ?? 'Not synced yet',
+                  'localId': d['localId'],
+                  'doctype': 'Payment Entry',
                   'date': d['date'],
                   'time': time(d),
                   'amount': (d['amount'] as num).toDouble(),
@@ -665,6 +706,8 @@ class AppState extends ChangeNotifier {
               {
                 'title': customerName(d['customer']),
                 'ref': d['name'] ?? 'Not synced yet',
+                'localId': d['localId'],
+                'doctype': 'Sales Invoice',
                 'date': d['date'],
                 'qty': (l['qty'] as num).toDouble(),
                 'rate': (l['rate'] as num).toDouble(),

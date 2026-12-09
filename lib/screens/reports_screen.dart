@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
+import 'doc_details.dart';
 import 'invoice_screen.dart';
 import 'route_map_screen.dart';
 import 'widgets.dart';
@@ -384,9 +385,14 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                 const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Nothing here yet', style: TextStyle(color: AppColors.muted)))),
               ...rows.map((e) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: e['doctype'] == null ? null : () => openReportRow(context, e),
+                      child: Padding(
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
                       child: Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -405,7 +411,10 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                           else if (e['status'] != null)
                             StatusChip(e['status'].toString(), e['status'] == 'Credit' || e['status'] == 'Overdue' ? 'warn' : 'good'),
                         ]),
+                        if (e['doctype'] != null) const Icon(Icons.chevron_right, color: AppColors.muted),
                       ]),
+                      ),
+                      ),
                     ),
                   )),
             ]),
