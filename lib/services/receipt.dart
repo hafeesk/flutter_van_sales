@@ -29,7 +29,8 @@ class RRow extends RBlock {
 
 class RItem extends RBlock {
   final String name, detail, amount;
-  RItem(this.name, this.detail, this.amount);
+  final double nameScale;
+  RItem(this.name, this.detail, this.amount, {this.nameScale = 1});
 }
 
 class RRule extends RBlock {
@@ -45,7 +46,9 @@ class RCols extends RBlock {
   final List<TextAlign> align;
   final double scale;
   final bool bold;
-  RCols(this.cells, this.flex, this.align, {this.scale = 1, this.bold = false});
+  /// Optional size per column (overrides [scale] for that column).
+  final List<double>? scales;
+  RCols(this.cells, this.flex, this.align, {this.scale = 1, this.bold = false, this.scales});
 }
 
 class RGap extends RBlock {
@@ -96,7 +99,7 @@ Future<img.Image> renderReceipt(List<RBlock> blocks, {int width = 576}) async {
         });
         heights.add(l.height > r.height ? l.height : r.height);
       case RItem():
-        final n = tp(b.name, 1, true, TextAlign.left, w);
+        final n = tp(b.name, b.nameScale, true, TextAlign.left, w);
         final a = tp(b.amount, 1, false, TextAlign.left, w * 0.5);
         final d = tp(b.detail, 0.9, false, TextAlign.left, w - a.width - base);
         ops.add((c, y) {
@@ -112,14 +115,16 @@ Future<img.Image> renderReceipt(List<RBlock> blocks, {int width = 576}) async {
         var x = pad;
         for (var i = 0; i < b.cells.length; i++) {
           final cw = w * b.flex[i] / total;
-          final p = tp(b.cells[i], b.scale, b.bold, b.align[i], cw - gap, maxLines: 1);
+          final p = tp(b.cells[i], b.scales?[i] ?? b.scale, b.bold, b.align[i], cw - gap, maxLines: 1);
           cells.add((p, x, cw));
           x += cw;
         }
+        final rowH = cells.fold(0.0, (a, e) => a > e.$1.height ? a : e.$1.height);
         ops.add((c, y) {
           for (final (p, cx, cw) in cells) {
             final dx = switch (p.textAlign) { TextAlign.right => cx + cw - p.width, TextAlign.center => cx + (cw - p.width) / 2, _ => cx };
-            p.paint(c, Offset(p.textAlign == TextAlign.left ? cx : dx, y));
+            // smaller cells sit on the same baseline area as the bigger ones
+            p.paint(c, Offset(p.textAlign == TextAlign.left ? cx : dx, y + (rowH - p.height)));
           }
         });
         heights.add(cells.fold(0.0, (a, e) => a > e.$1.height ? a : e.$1.height));
@@ -198,7 +203,7 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
       final barcode = s.barcodes.entries.where((e) => e.value == code).map((e) => e.key).firstOrNull ?? code;
       return <RBlock>[
         RCols([(ln['item_name'] ?? code).toString().toUpperCase(), q(ln['qty'] as num), s.money(ln['rate'] as num), s.money(amount + vat)],
-            [10, 3, 4, 4], [l, c, rt, rt]),
+            [10, 3, 4, 4], [l, c, rt, rt], scales: const [0.8, 1, 1, 1]),
         RCols([barcode, rate > 0 ? 'VAT@$pct% (${s.money(vat)})' : '', ''], [10, 7, 4], [l, l, rt], scale: 0.95),
       ];
   }
@@ -266,6 +271,7 @@ List<RBlock> deliveryNoteBlocks(AppState s, Map<String, dynamic> doc) {
         (l['item_name'] ?? l['item_code']).toString(),
         '${l['item_code']}',
         '${fmt(l['qty'] as num)} ${s.item(l['item_code'].toString())?['uom'] ?? ''}'.trim(),
+        nameScale: 0.8,
       ),
     RRule(),
     RRow('Total items', '${lines.length} lines · ${fmt(totalQty)} units', bold: true),
