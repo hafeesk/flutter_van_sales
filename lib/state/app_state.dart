@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -50,7 +51,37 @@ class AppState extends ChangeNotifier {
   final Map<String, double> cartRates = {}; // item_code -> price typed by the driver
 
   // ================= lifecycle =================
+  // ---------- speed: caches cleared whenever documents or masters change ----------
+  List<Map<String, dynamic>>? _docsCache;
+  Map<String, double>? _unsyncedQty; // item_code -> qty on unsent invoices
+  Map<String, double>? _mostSoldCache;
+  Map<String, Map<String, dynamic>>? _itemIndex;
+  List<dynamic>? _itemIndexFor;
+  bool _cartOnly = false;
+  StreamSubscription? _docsWatch;
+
+  void _invalidate() {
+    _docsCache = null;
+    _unsyncedQty = null;
+    _mostSoldCache = null;
+  }
+
+  @override
+  void notifyListeners() {
+    // a tap on + / − only changes the cart: keep the stock and document caches
+    if (!_cartOnly) _invalidate();
+    _cartOnly = false;
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _docsWatch?.cancel();
+    super.dispose();
+  }
+
   Future<void> load() async {
+    _docsWatch ??= LocalStore.docs.watch().listen((_) => _invalidate());
     final s = LocalStore.settings;
     url = s.get('url', defaultValue: '');
     apiKey = s.get('apiKey', defaultValue: '');
@@ -221,11 +252,16 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? customer(String? name) =>
       name == null ? null : customers.cast<Map<String, dynamic>?>().firstWhere((c) => c!['name'] == name, orElse: () => null);
   String customerName(String? name) => customer(name)?['customer_name'] ?? name ?? '';
-  Map<String, dynamic>? item(String code) =>
-      items.cast<Map<String, dynamic>?>().firstWhere((i) => i!['item_code'] == code, orElse: () => null);
+  Map<String, dynamic>? item(String code) {
+    if (!identical(_itemIndexFor, items)) {
+      _itemIndex = {for (final i in items) i['item_code'].toString(): i};
+      _itemIndexFor = items;
+    }
+    return _itemIndex![code];
+  }
   double priceOf(String code) => prices[code] ?? 0;
 
-  List<Map<String, dynamic>> get localDocs => LocalStore.docs.values.map((e) => LocalStore.map(e)).toList();
+  List<Map<String, dynamic>> get localDocs => List.of(_docsCache ??= LocalStore.docs.values.map((e) => LocalStore.map(e)).toList());
   List<Map<String, dynamic>> get pendingDocs => localDocs.where((d) => d['status'] != 'synced').toList();
   int get queueLength => LocalStore.queue.length;
 
@@ -243,12 +279,17 @@ class AppState extends ChangeNotifier {
 
   /// Bin qty from the server minus anything sold locally that hasn't synced yet.
   double onVan(String code) {
-    final unsynced = localDocs
-        .where((d) => d['kind'] == 'invoice' && d['status'] != 'synced')
-        .expand((d) => LocalStore.list(d['lines']))
-        .where((l) => l['item_code'] == code)
-        .fold(0.0, (a, l) => a + (l['qty'] as num).toDouble());
-    return (binQty[code] ?? 0) - unsynced;
+    final unsynced = _unsyncedQty ??= () {
+      final m = <String, double>{};
+      for (final d in localDocs.where((d) => d['kind'] == 'invoice' && d['status'] != 'synced')) {
+        for (final l in LocalStore.list(d['lines'])) {
+          final c = l['item_code'].toString();
+          m[c] = (m[c] ?? 0) + (l['qty'] as num).toDouble();
+        }
+      }
+      return m;
+    }();
+    return (binQty[code] ?? 0) - (unsynced[code] ?? 0);
   }
 
   // ---------- customer balances ----------
@@ -373,6 +414,7 @@ class AppState extends ChangeNotifier {
     } else {
       cart[code] = qty;
     }
+    _cartOnly = true;
     notifyListeners();
   }
 
@@ -596,7 +638,9 @@ class AppState extends ChangeNotifier {
   // ================= driver reports =================
   /// Qty sold per item on this phone's invoices in the last [days] days,
   /// best sellers first (for "Most sold" on the Items step).
-  Map<String, double> mostSold({int days = 30, int limit = 30}) {
+  Map<String, double> mostSold({int days = 30, int limit = 30}) => _mostSoldCache ??= _mostSold(days, limit);
+
+  Map<String, double> _mostSold(int days, int limit) {
     final from = _day.format(DateTime.now().subtract(Duration(days: days)));
     final totals = <String, double>{};
     for (final d in localDocs) {
@@ -1034,6 +1078,7 @@ class AppState extends ChangeNotifier {
           }
         }
         items.sort((a, b) => (a['item_name'] ?? '').toString().compareTo((b['item_name'] ?? '').toString()));
+        _itemIndexFor = null; // rebuild the item lookup
         await m.put('items', items);
       }
       final route = (d['route'] as List).map((e) => e.toString()).toSet();

@@ -83,8 +83,18 @@ class _ItemsStepState extends State<ItemsStep> {
     final s = context.watch<AppState>();
     final cust = s.customer(s.cartCustomer);
     final sellable = s.items.where((i) => s.onVan(i['item_code']) > 0 || s.cart.containsKey(i['item_code'])).toList();
-    final groupNames = s.itemGroups.map((g) => g['name'] as String).where((g) => sellable.any((i) => i['item_group'] == g)).toList();
-    int count(String g) => g == 'All' ? sellable.length : sellable.where((i) => i['item_group'] == g).length;
+    final perGroup = <String, int>{};
+    for (final i in sellable) {
+      final g = (i['item_group'] ?? '').toString();
+      perGroup[g] = (perGroup[g] ?? 0) + 1;
+    }
+    final groupNames = s.itemGroups.map((g) => g['name'] as String).where(perGroup.containsKey).toList();
+    int count(String g) => g == 'All' ? sellable.length : perGroup[g] ?? 0;
+    final cartPerGroup = <String, double>{};
+    for (final e in s.cart.entries) {
+      final g = (s.item(e.key)?['item_group'] ?? '').toString();
+      cartPerGroup[g] = (cartPerGroup[g] ?? 0) + e.value;
+    }
     final sold = s.mostSold(days: 30);
     List<Map<String, dynamic>> shown;
     if (q.isNotEmpty) {
@@ -158,9 +168,7 @@ class _ItemsStepState extends State<ItemsStep> {
                 selected: q.isNotEmpty ? '' : group,
                 label: _label,
                 picture: (g, size) => _railPicture(s, g, size),
-                inCart: (g) => g == mostSold || g == 'All'
-                    ? 0
-                    : s.cart.entries.where((e) => s.item(e.key)?['item_group'] == g).fold<double>(0, (a, e) => a + e.value).round(),
+                inCart: (g) => g == mostSold || g == 'All' ? 0 : (cartPerGroup[g] ?? 0).round(),
                 onTap: (g) => setState(() {
                   group = g;
                   q = '';
@@ -407,11 +415,51 @@ class _ListRow extends StatelessWidget {
   final double? sold;
   const _ListRow({required this.item, required this.onAdd, this.rank, this.sold});
 
+  /// Tap the number to type the quantity.
+  Future<void> _typeQty(BuildContext context, AppState s, String code) async {
+    final max = s.onVan(code);
+    final c = TextEditingController(text: fmtQty(s.cart[code] ?? 0));
+    c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+    String? err;
+    final v = await showDialog<double>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          void ok() {
+            final n = double.tryParse(c.text.trim().replaceAll(',', '.'));
+            if (n == null || n < 0) return set(() => err = 'Enter a number');
+            if (n > max) return set(() => err = 'Only ${fmtQty(max)} on the van');
+            Navigator.pop(ctx, n);
+          }
+
+          return AlertDialog(
+            title: Text((item['item_name'] ?? code).toString(), style: const TextStyle(fontSize: 18)),
+            content: TextField(
+              controller: c,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+              decoration: InputDecoration(labelText: 'Quantity', helperText: '${fmtQty(max)} on the van', errorText: err),
+              onSubmitted: (_) => ok(),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: ok, child: const Text('OK')),
+            ],
+          );
+        },
+      ),
+    );
+    if (v != null) s.setQty(code, v);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
     final code = item['item_code'] as String;
-    final qty = s.cart[code] ?? 0;
+    // only this row rebuilds when its quantity changes
+    final qty = context.select<AppState, double>((s) => s.cart[code] ?? 0);
+    final s = context.read<AppState>();
     final left = s.onVan(code) - qty;
     return Material(
       color: qty > 0 ? AppColors.accentBg : Colors.white,
@@ -419,6 +467,7 @@ class _ListRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onAdd,
+        onLongPress: () => _typeQty(context, s, code),
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Row(children: [
@@ -460,7 +509,17 @@ class _ListRow extends StatelessWidget {
                 decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(12)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(tooltip: 'One less', visualDensity: VisualDensity.compact, onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove, size: 20)),
-                  Text(fmtQty(qty), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _typeQty(context, s, code),
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.line)),
+                      child: Text(fmtQty(qty), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
                   IconButton(tooltip: 'One more', visualDensity: VisualDensity.compact, onPressed: onAdd, icon: const Icon(Icons.add, size: 20)),
                 ]),
               )
