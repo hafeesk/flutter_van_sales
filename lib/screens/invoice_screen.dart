@@ -489,7 +489,7 @@ class _ListRow extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text((item['item_name'] ?? code).toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+                Text((item['item_name'] ?? code).toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.3, color: Color(0xFF1E293B))),
                 Text.rich(TextSpan(children: [
                   TextSpan(text: s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
                   TextSpan(
