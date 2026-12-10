@@ -43,32 +43,75 @@ class _ItemsStepState extends State<ItemsStep> {
     s.addItem(code);
   }
 
+  static const mostSold = '__most_sold__';
+
+  /// Group picker next to the search box: same list as the side bar.
+  Future<void> _pickGroup(AppState s, List<String> groups, int Function(String) count) async {
+    final g = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
+            for (final g in [mostSold, 'All', ...groups])
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                selected: g == group,
+                selectedTileColor: AppColors.accentBg,
+                leading: _railPicture(s, g, 44),
+                title: Text(_label(g), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: g == mostSold ? const Text('Best sellers, last 30 days') : Text('${count(g)} items'),
+                onTap: () => Navigator.pop(ctx, g),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (g != null) {
+      setState(() {
+        group = g;
+        q = '';
+        _search.clear();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final cust = s.customer(s.cartCustomer);
     final sellable = s.items.where((i) => s.onVan(i['item_code']) > 0 || s.cart.containsKey(i['item_code'])).toList();
     final groupNames = s.itemGroups.map((g) => g['name'] as String).where((g) => sellable.any((i) => i['item_group'] == g)).toList();
-    final shown = sellable.where((i) {
-      if (q.isEmpty) return group == 'All' || i['item_group'] == group;
-      return '${i['item_name']} ${i['item_code']}'.toLowerCase().contains(q.toLowerCase());
-    }).toList();
+    int count(String g) => g == 'All' ? sellable.length : sellable.where((i) => i['item_group'] == g).length;
+    final sold = s.mostSold(days: 30);
+    List<Map<String, dynamic>> shown;
+    if (q.isNotEmpty) {
+      shown = sellable.where((i) => '${i['item_name']} ${i['item_code']}'.toLowerCase().contains(q.toLowerCase())).toList();
+    } else if (group == mostSold) {
+      final byCode = {for (final i in sellable) i['item_code']: i};
+      shown = [for (final e in sold.entries) if (byCode[e.key] != null) byCode[e.key]!];
+    } else {
+      shown = sellable.where((i) => group == 'All' || i['item_group'] == group).toList();
+    }
+    final title = q.isNotEmpty ? 'Search results' : _label(group);
 
     return Scaffold(
       appBar: flowBar(context, cust == null ? 'Choose customer' : (cust['customer_name'] ?? cust['name']).toString(),
           trailing: cust == null ? null : StatusChip(s.customerStatus(cust['name']).label, s.customerStatus(cust['name']).kind)),
       body: Column(children: [
         const StepHeader(2),
-        // ---------- search + scan + layout ----------
+        // ---------- search + group picker + scan ----------
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
           child: Row(children: [
             Expanded(
               child: TextField(
                 controller: _search,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Find any item or code',
+                  hintText: 'Item name or code',
                   isDense: true,
                   filled: true,
                   fillColor: Colors.white,
@@ -78,64 +121,85 @@ class _ItemsStepState extends State<ItemsStep> {
               ),
             ),
             const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.accent, width: 2)),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _pickGroup(s, groupNames, count),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      _railPicture(s, group, 30),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(_label(group),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8))),
+                      ),
+                      const Icon(Icons.expand_more, size: 18, color: Color(0xFF1D4ED8)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
             IconButton.filled(tooltip: 'Scan barcode', onPressed: () => _scan(s), icon: const Icon(Icons.qr_code_scanner)),
           ]),
         ),
-        // ---------- groups list, then that group's items list ----------
-          Expanded(
-            child: q.isEmpty && group == 'All'
-                ? _GroupPicker(
-                    groups: groupNames,
-                    count: (g) => sellable.where((i) => i['item_group'] == g).length,
-                    inCart: (g) => s.cart.entries.where((e) => s.item(e.key)?['item_group'] == g).fold<double>(0, (a, e) => a + e.value).round(),
-                    onTap: (g) => setState(() => group = g),
-                  )
-                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                      child: Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () => setState(() {
-                            group = 'All';
-                            q = '';
-                            _search.clear();
-                          }),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-                            child: Row(children: [
-                              if (q.isEmpty) groupPicture(s, group, 48, 12) else const SizedBox(width: 48, height: 48, child: Icon(Icons.search)),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(q.isEmpty ? group : 'Search results', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                                  Text('${shown.length} items', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                                ]),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(12)),
-                                child: const Text('Change group', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: shown.isEmpty
-                          ? const Center(child: Text('No items on the van for this filter', style: TextStyle(color: AppColors.muted)))
-                          : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-                              itemCount: shown.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
-                              itemBuilder: (_, i) => _BigRow(item: shown[i], onAdd: () => _add(s, shown[i]['item_code'])),
+        // ---------- group side bar + item list ----------
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _GroupRail(
+                groups: [mostSold, 'All', ...groupNames],
+                selected: q.isNotEmpty ? '' : group,
+                label: _label,
+                picture: (g, size) => _railPicture(s, g, size),
+                inCart: (g) => g == mostSold || g == 'All'
+                    ? 0
+                    : s.cart.entries.where((e) => s.item(e.key)?['item_group'] == g).fold<double>(0, (a, e) => a + e.value).round(),
+                onTap: (g) => setState(() {
+                  group = g;
+                  q = '';
+                  _search.clear();
+                }),
+              ),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      TextSpan(
+                          text: group == mostSold && q.isEmpty ? '  · last 30 days' : '  · ${shown.length} items',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted)),
+                    ])),
+                  ),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? Center(
+                            child: Text(group == mostSold && q.isEmpty ? 'No sales in the last 30 days yet' : 'No items on the van for this filter',
+                                style: const TextStyle(color: AppColors.muted)))
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 12, 16),
+                            itemCount: shown.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (_, i) => _ListRow(
+                              item: shown[i],
+                              rank: group == mostSold && q.isEmpty ? i + 1 : null,
+                              sold: group == mostSold && q.isEmpty ? sold[shown[i]['item_code']] : null,
+                              onAdd: () => _add(s, shown[i]['item_code']),
                             ),
-                    ),
-                  ]),
+                          ),
+                  ),
+                ]),
+              ),
+            ]),
           ),
+        ),
       ]),
       // ---------- running total + next step ----------
       bottomNavigationBar: BottomActions(children: [
@@ -154,6 +218,31 @@ class _ItemsStepState extends State<ItemsStep> {
         ]),
       ]),
     );
+  }
+
+  static String _label(String g) => g == mostSold ? 'Most sold' : (g == 'All' ? 'All items' : g);
+
+  Widget _railPicture(AppState s, String g, double size) {
+    if (g == mostSold) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFFF59E0B), Color(0xFFEA580C)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(size * 0.3),
+        ),
+        child: Icon(Icons.local_fire_department, color: Colors.white, size: size * 0.55),
+      );
+    }
+    if (g == 'All') {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(size * 0.3)),
+        child: Icon(Icons.apps_rounded, color: Colors.white, size: size * 0.5),
+      );
+    }
+    return groupPicture(s, g, size, size * 0.3);
   }
 }
 
@@ -233,106 +322,154 @@ Widget groupPicture(AppState s, String g, double size, double radius, {double? h
   );
 }
 
-/// Step 1: every item group as a list row with its picture.
-class _GroupPicker extends StatelessWidget {
+/// Item groups down the left side ("Most sold" and "All" first), each with
+/// the picture attached to the Item Group in ERPNext.
+class _GroupRail extends StatelessWidget {
   final List<String> groups;
-  final int Function(String) count, inCart;
+  final String selected;
+  final String Function(String) label;
+  final Widget Function(String, double) picture;
+  final int Function(String) inCart;
   final ValueChanged<String> onTap;
-  const _GroupPicker({required this.groups, required this.count, required this.inCart, required this.onTap});
+  const _GroupRail({required this.groups, required this.selected, required this.label, required this.picture, required this.inCart, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final s = context.read<AppState>();
-    return ListView(padding: const EdgeInsets.fromLTRB(12, 14, 12, 16), children: [
-      const Text('What are you selling?', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-      const Text('Tap a group', style: TextStyle(fontSize: 14, color: AppColors.muted)),
-      const SizedBox(height: 12),
-      for (final g in groups)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: inCart(g) > 0 ? AppColors.accent : Colors.white, width: 2),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => onTap(g),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-                child: Row(children: [
-                  groupPicture(s, g, 52, 14),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(g, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                      Text('${count(g)} items', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+    final wide = MediaQuery.of(context).size.width >= 600;
+    final railW = wide ? 112.0 : 86.0, pic = wide ? 64.0 : 52.0;
+    return Container(
+      width: railW,
+      decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.only(topRight: Radius.circular(18), bottomRight: Radius.circular(18))),
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        itemCount: groups.length,
+        itemBuilder: (_, i) {
+          final g = groups[i];
+          final on = g == selected;
+          final hot = g == _ItemsStepState.mostSold;
+          final n = inCart(g);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Material(
+              color: on ? (hot ? const Color(0xFFFEF3C7) : AppColors.accentBg) : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => onTap(g),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  child: Column(children: [
+                    Stack(clipBehavior: Clip.none, children: [
+                      picture(g, pic),
+                      if (n > 0)
+                        Positioned(
+                          top: -5,
+                          right: -5,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 22),
+                            height: 22,
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(11), border: Border.all(color: Colors.white, width: 2)),
+                            alignment: Alignment.center,
+                            child: Text('$n', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                          ),
+                        ),
                     ]),
-                  ),
-                  if (inCart(g) > 0)
-                    Container(
-                      margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(999)),
-                      child: Text('${inCart(g)} in order', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                    const SizedBox(height: 4),
+                    Text(
+                      label(g),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: wide ? 13 : 11.5,
+                        height: 1.15,
+                        fontWeight: on || hot ? FontWeight.w800 : FontWeight.w600,
+                        color: hot ? const Color(0xFFB45309) : (on ? const Color(0xFF1D4ED8) : AppColors.muted),
+                      ),
                     ),
-                  const Icon(Icons.chevron_right, color: AppColors.muted),
-                ]),
+                  ]),
+                ),
               ),
             ),
-          ),
-        ),
-    ]);
+          );
+        },
+      ),
+    );
   }
 }
 
-/// Step 2: the group's items, one per row with big − / + buttons.
-class _BigRow extends StatelessWidget {
+/// One item per row: picture, name, price, stock; Add, then − n +.
+class _ListRow extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onAdd;
-  const _BigRow({required this.item, required this.onAdd});
+  final int? rank;
+  final double? sold;
+  const _ListRow({required this.item, required this.onAdd, this.rank, this.sold});
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final code = item['item_code'] as String;
     final qty = s.cart[code] ?? 0;
-    Widget btn(IconData i, VoidCallback f, {bool primary = false}) => SizedBox(
-          width: 52,
-          height: 52,
-          child: Material(
-            color: primary ? AppColors.accent : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: primary ? BorderSide.none : const BorderSide(color: AppColors.line, width: 2),
-            ),
-            child: InkWell(borderRadius: BorderRadius.circular(16), onTap: f, child: Icon(i, size: 26, color: primary ? Colors.white : AppColors.ink)),
-          ),
-        );
+    final left = s.onVan(code) - qty;
     return Material(
       color: qty > 0 ? AppColors.accentBg : Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         onTap: onAdd,
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: Row(children: [
-            ItemPicture(item: item, width: 64, height: 64, radius: BorderRadius.circular(14)),
-            const SizedBox(width: 12),
+            Stack(clipBehavior: Clip.none, children: [
+              ItemPicture(item: item, width: 52, height: 52, radius: BorderRadius.circular(12)),
+              if (rank != null)
+                Positioned(
+                  top: -5,
+                  left: -5,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(color: const Color(0xFFEA580C), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                    alignment: Alignment.center,
+                    child: Text('$rank', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
+                ),
+            ]),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text((item['item_name'] ?? code).toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.25)),
-                Text(s.money(s.priceOf(code)), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                Text('${fmtQty(s.onVan(code))} on van', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                Text((item['item_name'] ?? code).toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                  TextSpan(
+                    text: sold != null ? '  · ${fmtQty(sold!)} sold' : '  · ${fmtQty(s.onVan(code))} left',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: sold != null ? const Color(0xFFB45309) : (left <= s.lowStockAt ? AppColors.warn : AppColors.muted),
+                    ),
+                  ),
+                ])),
               ]),
             ),
-            if (qty > 0) ...[
-              btn(Icons.remove, () => s.setQty(code, qty - 1)),
-              SizedBox(width: 34, child: Text(fmtQty(qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-            ],
-            btn(Icons.add, onAdd, primary: true),
+            const SizedBox(width: 6),
+            if (qty > 0)
+              Container(
+                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(12)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(tooltip: 'One less', visualDensity: VisualDensity.compact, onPressed: () => s.setQty(code, qty - 1), icon: const Icon(Icons.remove, size: 20)),
+                  Text(fmtQty(qty), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  IconButton(tooltip: 'One more', visualDensity: VisualDensity.compact, onPressed: onAdd, icon: const Icon(Icons.add, size: 20)),
+                ]),
+              )
+            else
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(64, 44), padding: const EdgeInsets.symmetric(horizontal: 12), side: const BorderSide(color: AppColors.accent, width: 2)),
+                onPressed: onAdd,
+                child: const Text('Add'),
+              ),
           ]),
         ),
       ),

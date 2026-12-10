@@ -594,6 +594,23 @@ class AppState extends ChangeNotifier {
   }
 
   // ================= driver reports =================
+  /// Qty sold per item on this phone's invoices in the last [days] days,
+  /// best sellers first (for "Most sold" on the Items step).
+  Map<String, double> mostSold({int days = 30, int limit = 30}) {
+    final from = _day.format(DateTime.now().subtract(Duration(days: days)));
+    final totals = <String, double>{};
+    for (final d in localDocs) {
+      if (d['kind'] != 'invoice' || isVoid(d) || d['is_return'] == true) continue;
+      if ((d['date'] ?? '').toString().compareTo(from) < 0) continue;
+      for (final l in LocalStore.list(d['lines'])) {
+        final code = l['item_code'].toString();
+        totals[code] = (totals[code] ?? 0) + (l['qty'] as num).toDouble();
+      }
+    }
+    final sorted = totals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return {for (final e in sorted.take(limit)) e.key: e.value};
+  }
+
   /// Rows behind a number on My reports. kind: sold | collected | credit |
   /// visits | no_sale | item. Offline: worked out from this phone's documents.
   Future<Map<String, dynamic>> reportDetails(String period, String kind, {String? itemCode}) async {
