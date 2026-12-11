@@ -64,7 +64,7 @@ class _StockScreenState extends State<StockScreen> {
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
             Row(children: [
               ItemPicture(item: it, width: 64, height: 64, radius: BorderRadius.circular(14)),

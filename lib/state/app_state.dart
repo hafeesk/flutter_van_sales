@@ -61,6 +61,8 @@ class AppState extends ChangeNotifier {
   StreamSubscription? _docsWatch;
 
   void _invalidate() {
+    _openForCache.clear();
+    _outstandingCache.clear();
     _docsCache = null;
     _unsyncedQty = null;
     _mostSoldCache = null;
@@ -249,11 +251,19 @@ class AppState extends ChangeNotifier {
   double round(num v) => (v * pow(10, precision)).round() / pow(10, precision);
   String get today => _day.format(DateTime.now());
 
-  Map<String, dynamic>? customer(String? name) =>
-      name == null ? null : customers.cast<Map<String, dynamic>?>().firstWhere((c) => c!['name'] == name, orElse: () => null);
+  Map<String, Map<String, dynamic>>? _customerIndex;
+  List<dynamic>? _customerIndexFor;
+  Map<String, dynamic>? customer(String? name) {
+    if (name == null) return null;
+    if (!identical(_customerIndexFor, customers) || _customerIndex!.length != customers.length) {
+      _customerIndex = {for (final c in customers) c['name'].toString(): c};
+      _customerIndexFor = customers;
+    }
+    return _customerIndex![name];
+  }
   String customerName(String? name) => customer(name)?['customer_name'] ?? name ?? '';
   Map<String, dynamic>? item(String code) {
-    if (!identical(_itemIndexFor, items)) {
+    if (!identical(_itemIndexFor, items) || _itemIndex!.length != items.length) {
       _itemIndex = {for (final i in items) i['item_code'].toString(): i};
       _itemIndexFor = items;
     }
@@ -294,7 +304,13 @@ class AppState extends ChangeNotifier {
 
   // ---------- customer balances ----------
   /// Open invoices for a customer: server ones (minus queued payments) + unsynced local ones.
-  List<Map<String, dynamic>> openFor(String customer) {
+  final Map<String, List<Map<String, dynamic>>> _openForCache = {};
+  final Map<String, double> _outstandingCache = {};
+
+  /// Cached: called for every customer on Home, route and balances screens.
+  List<Map<String, dynamic>> openFor(String customer) => List.of(_openForCache[customer] ??= _openFor(customer));
+
+  List<Map<String, dynamic>> _openFor(String customer) {
     final rows = <Map<String, dynamic>>[
       ...openInvoices.where((i) => i['customer'] == customer).map((i) => {
             'ref': i['name'],
@@ -324,7 +340,8 @@ class AppState extends ChangeNotifier {
     return rows;
   }
 
-  double outstanding(String customer) => round(openFor(customer).fold(0.0, (a, r) => a + (r['amount'] as double)));
+  double outstanding(String customer) =>
+      _outstandingCache[customer] ??= round(openFor(customer).fold(0.0, (a, r) => a + (r['amount'] as double)));
   double creditLimit(String customer) => ((this.customer(customer)?['credit_limit'] ?? 0) as num).toDouble();
 
   // ---------- today ----------
@@ -1093,6 +1110,7 @@ class AppState extends ChangeNotifier {
           customers.add(c);
         }
       }
+      _customerIndexFor = null; // rebuild the customer lookup
       if (changedCustomers.isNotEmpty || customers.length != before) await m.put('customers', customers);
 
       // shift opened/closed on another device or in ERPNext

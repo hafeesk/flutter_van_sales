@@ -53,7 +53,7 @@ class _ItemsStepState extends State<ItemsStep> {
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.75),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
             for (final g in [mostSold, 'All', ...groups])
               ListTile(
@@ -108,6 +108,7 @@ class _ItemsStepState extends State<ItemsStep> {
     final title = q.isNotEmpty ? 'Search results' : _label(group);
 
     return Scaffold(
+      resizeToAvoidBottomInset: false, // no relayout of the whole list while the keyboard opens
       appBar: flowBar(context, cust == null ? 'Choose customer' : (cust['customer_name'] ?? cust['name']).toString(),
           trailing: cust == null ? null : StatusChip(s.customerStatus(cust['name']).label, s.customerStatus(cust['name']).kind)),
       body: Column(children: [
@@ -343,7 +344,7 @@ class _GroupRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 600;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     final railW = wide ? 112.0 : 86.0, pic = wide ? 64.0 : 52.0;
     return Container(
       width: railW,

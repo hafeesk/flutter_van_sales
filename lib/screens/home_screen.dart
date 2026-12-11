@@ -91,9 +91,9 @@ class HomeScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Stack(children: [
               Positioned(right: -60, top: -60, child: _circle(220, .08)),
-              Positioned(right: 40, top: 70 + MediaQuery.of(context).padding.top, child: _circle(120, .06)),
+              Positioned(right: 40, top: 70 + MediaQuery.paddingOf(context).top, child: _circle(120, .06)),
               Padding(
-                padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 8, 24),
+                padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 14, 8, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     CircleAvatar(
@@ -242,7 +242,7 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 10),
               // ---------- tiles ----------
               GridView.count(
-                crossAxisCount: MediaQuery.of(context).size.width > 700 ? 3 : 2,
+                crossAxisCount: MediaQuery.sizeOf(context).width > 700 ? 3 : 2,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,

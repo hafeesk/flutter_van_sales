@@ -41,7 +41,7 @@ class RouteMapScreen extends StatelessWidget {
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
-          bottom: MediaQuery.of(context).size.height * 0.45 - 20,
+          bottom: MediaQuery.sizeOf(context).height * 0.45 - 20,
           child: all.isEmpty
               ? Container(
                   color: const Color(0xFFEAF0EC),

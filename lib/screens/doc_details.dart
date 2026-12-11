@@ -26,7 +26,7 @@ Future<void> _printDocs(BuildContext sheet, List<PrintDoc> docs, String done) as
 
 Widget _sheet(BuildContext context, List<Widget> children) => SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: children),
       ),
     );
