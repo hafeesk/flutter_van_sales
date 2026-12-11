@@ -62,7 +62,7 @@ class _ItemsStepState extends State<ItemsStep> {
                 selectedTileColor: AppColors.accentBg,
                 leading: _railPicture(s, g, 44),
                 title: Text(_label(g), style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: g == mostSold ? const Text('Best sellers, last 30 days') : Text('${count(g)} items'),
+                subtitle: g == mostSold ? const Text('Whole company, last 30 days') : Text('${count(g)} items'),
                 onTap: () => Navigator.pop(ctx, g),
               ),
           ]),
@@ -183,7 +183,7 @@ class _ItemsStepState extends State<ItemsStep> {
                     child: Text.rich(TextSpan(children: [
                       TextSpan(text: title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                       TextSpan(
-                          text: group == mostSold && q.isEmpty ? '  · last 30 days' : '  · ${shown.length} items',
+                          text: group == mostSold && q.isEmpty ? '  · whole company, 30 days' : '  · ${shown.length} items',
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted)),
                     ])),
                   ),

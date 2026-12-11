@@ -655,7 +655,15 @@ class AppState extends ChangeNotifier {
   // ================= driver reports =================
   /// Qty sold per item on this phone's invoices in the last [days] days,
   /// best sellers first (for "Most sold" on the Items step).
-  Map<String, double> mostSold({int days = 30, int limit = 30}) => _mostSoldCache ??= _mostSold(days, limit);
+  /// Whole company's best sellers (last 30 days) from ERPNext; falls back to
+  /// this phone's own sales when the site hasn't sent them yet.
+  Map<String, double> mostSold({int days = 30, int limit = 30}) => _mostSoldCache ??= () {
+        final server = LocalStore.list(LocalStore.master.get('most_sold'));
+        if (server.isNotEmpty) {
+          return {for (final r in server) r['item_code'].toString(): ((r['qty'] ?? 0) as num).toDouble()};
+        }
+        return _mostSold(days, limit);
+      }();
 
   Map<String, double> _mostSold(int days, int limit) {
     final from = _day.format(DateTime.now().subtract(Duration(days: days)));
@@ -1434,6 +1442,7 @@ class AppState extends ChangeNotifier {
     await LocalStore.master.putAll({
       'profile': b['profile'],
       'license': b['license'] ?? {},
+      'most_sold': b['most_sold'] ?? [],
       'customers': b['customers'],
       'items': b['items'],
       'item_groups': b['item_groups'] ?? [],
