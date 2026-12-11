@@ -12,6 +12,7 @@ class SyncScreen extends StatelessWidget {
   const SyncScreen({super.key});
 
   static (String, IconData) _label(AppState s, Map<String, dynamic> d) => switch (d['kind']) {
+        'customer' => ('New customer · ${d['customer_name']}', Icons.person_add_alt_1),
         'invoice' => ('Sale · ${s.customerName(d['customer'])} · ${s.money(d['grand'] as num)}', Icons.receipt_long_outlined),
         'payment' => ('Payment · ${s.customerName(d['customer'])} · ${s.money(d['amount'] as num)}', Icons.payments_outlined),
         'reload' => ('Refill request · ${(d['lines'] as List).length} items', Icons.local_shipping_outlined),

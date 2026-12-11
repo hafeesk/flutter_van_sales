@@ -7,6 +7,7 @@ import '../services/printer.dart';
 import '../state/app_state.dart';
 import 'edit_line_sheet.dart';
 import 'invoice_screen.dart';
+import 'new_customer_screen.dart';
 import 'print_preview.dart';
 import 'widgets.dart';
 
@@ -61,6 +62,12 @@ class _CustomerStepState extends State<CustomerStep> {
               style: const TextStyle(fontSize: 16),
               onChanged: (v) => setState(() => q = v),
             ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => _newCustomer(context, s),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: Text(q.trim().isNotEmpty && route.isEmpty ? 'Add "${q.trim()}" as new customer' : 'New customer'),
+            ),
             const SizedBox(height: 16),
             if (route.isNotEmpty) _label(q.isEmpty ? 'NEXT ON YOUR ROUTE' : 'MATCHES'),
             ...route.map((c) => _row(context, s, c)),
@@ -70,6 +77,14 @@ class _CustomerStepState extends State<CustomerStep> {
         ),
       ]),
     );
+  }
+
+  Future<void> _newCustomer(BuildContext context, AppState s) async {
+    final ref = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => NewCustomerScreen(initialName: q.trim())));
+    if (ref == null || !context.mounted) return;
+    s.clearCart();
+    s.selectCustomer(ref);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsStep()));
   }
 
   Widget _label(String t) => Padding(

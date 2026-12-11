@@ -123,6 +123,7 @@ class AppState extends ChangeNotifier {
     license = LocalStore.map(m.get('license'));
     profile = LocalStore.map(m.get('profile'));
     customers = LocalStore.list(m.get('customers'));
+    _addLocalCustomers();
     items = LocalStore.list(m.get('items'));
     itemGroups = LocalStore.list(m.get('item_groups'));
     prices = Map<String, double>.from((m.get('prices') ?? {}) as Map);
@@ -1049,6 +1050,68 @@ class AppState extends ChangeNotifier {
     return inv.isEmpty ? null : inv.first;
   }
 
+  // ---------- new customers added on the phone ----------
+  /// Customers added here that ERPNext hasn't got yet stay in the list
+  /// (as 'local:<id>') so they can be sold to straight away, even offline.
+  void _addLocalCustomers() {
+    for (final d in localDocs.where((d) => d['kind'] == 'customer' && d['status'] != 'synced')) {
+      final ref = 'local:${d['localId']}';
+      if (customers.any((c) => c['name'] == ref)) continue;
+      customers = [
+        ...customers,
+        {
+          'name': ref,
+          'customer_name': d['customer_name'],
+          'mobile_no': d['mobile_no'],
+          'tax_id': d['tax_id'],
+          'territory': d['territory'],
+          'credit_limit': 0,
+          'is_new': true,
+        }
+      ];
+    }
+  }
+
+  /// Saves a new customer on the phone and queues it for ERPNext.
+  /// Returns the name to sell to now ('local:<id>' until it syncs).
+  Future<String> addCustomer({required String name, String mobile = '', String taxId = '', String address = '', String city = ''}) async {
+    final id = _uuid.v4();
+    await _enqueue(id, {
+      'kind': 'customer',
+      'localId': id,
+      'customer_name': name.trim(),
+      'mobile_no': mobile.trim(),
+      'tax_id': taxId.trim(),
+      'address_line1': address.trim(),
+      'city': city.trim(),
+      'territory': territory,
+      'date': today,
+      'created': DateTime.now().toIso8601String(),
+      'status': 'pending',
+    });
+    _invalidate();
+    _addLocalCustomers();
+    notifyListeners();
+    sync();
+    return 'local:$id';
+  }
+
+  /// After ERPNext created the customer: use its real name everywhere on the phone.
+  Future<void> _customerSynced(String localId, String name, String? customerName) async {
+    final ref = 'local:$localId';
+    customers = [
+      for (final c in customers)
+        if (c['name'] == ref) {...c, 'name': name, 'customer_name': customerName ?? c['customer_name'], 'is_new': false} else c
+    ];
+    await LocalStore.master.put('customers', customers.where((c) => !c['name'].toString().startsWith('local:')).toList());
+    for (final d in localDocs.where((d) => d['customer'] == ref)) {
+      d['customer'] = name;
+      await LocalStore.docs.put(d['localId'], d);
+    }
+    if (cartCustomer == ref) cartCustomer = name;
+    _customerIndexFor = null;
+  }
+
   Future<void> _enqueue(String id, Map<String, dynamic> doc) async {
     await LocalStore.docs.put(id, doc);
     await LocalStore.queue.add(id);
@@ -1119,7 +1182,10 @@ class AppState extends ChangeNotifier {
         }
       }
       _customerIndexFor = null; // rebuild the customer lookup
-      if (changedCustomers.isNotEmpty || customers.length != before) await m.put('customers', customers);
+      if (changedCustomers.isNotEmpty || customers.length != before) {
+        await m.put('customers', customers.where((c) => !c['name'].toString().startsWith('local:')).toList());
+      }
+      _addLocalCustomers();
 
       // shift opened/closed on another device or in ERPNext
       final sh = d['shift'] == null ? null : Map<String, dynamic>.from(d['shift'] as Map);
@@ -1183,6 +1249,7 @@ class AppState extends ChangeNotifier {
         if (r['grand_total'] != null) doc['grand'] = (r['grand_total'] as num).toDouble();
         await LocalStore.docs.put(id, doc);
         await LocalStore.queue.delete(keys[i]);
+        if (doc['kind'] == 'customer') await _customerSynced(id!, r['name'].toString(), r['customer_name']?.toString());
         if (doc['kind'] == 'open_shift') {
           // re-point everything made in the offline shift to the real POS Opening Entry
           for (final d in localDocs.where((d) => d['shift'] == 'local:$id')) {
