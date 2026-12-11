@@ -48,7 +48,9 @@ class RCols extends RBlock {
   final bool bold;
   /// Optional size per column (overrides [scale] for that column).
   final List<double>? scales;
-  RCols(this.cells, this.flex, this.align, {this.scale = 1, this.bold = false, this.scales});
+  /// Columns whose text wraps onto more lines instead of being cut.
+  final Set<int> wrap;
+  RCols(this.cells, this.flex, this.align, {this.scale = 1, this.bold = false, this.scales, this.wrap = const {}});
 }
 
 class RGap extends RBlock {
@@ -115,7 +117,7 @@ Future<img.Image> renderReceipt(List<RBlock> blocks, {int width = 576}) async {
         var x = pad;
         for (var i = 0; i < b.cells.length; i++) {
           final cw = w * b.flex[i] / total;
-          final p = tp(b.cells[i], b.scales?[i] ?? b.scale, b.bold, b.align[i], cw - gap, maxLines: 1);
+          final p = tp(b.cells[i], b.scales?[i] ?? b.scale, b.bold, b.align[i], cw - gap, maxLines: b.wrap.contains(i) ? null : 1);
           cells.add((p, x, cw));
           x += cw;
         }
@@ -124,7 +126,8 @@ Future<img.Image> renderReceipt(List<RBlock> blocks, {int width = 576}) async {
           for (final (p, cx, cw) in cells) {
             final dx = switch (p.textAlign) { TextAlign.right => cx + cw - p.width, TextAlign.center => cx + (cw - p.width) / 2, _ => cx };
             // smaller cells sit on the same baseline area as the bigger ones
-            p.paint(c, Offset(p.textAlign == TextAlign.left ? cx : dx, y + (rowH - p.height)));
+            // wrapped rows: everything starts at the top line; otherwise share a baseline area
+            p.paint(c, Offset(p.textAlign == TextAlign.left ? cx : dx, b.wrap.isEmpty ? y + (rowH - p.height) : y));
           }
         });
         heights.add(cells.fold(0.0, (a, e) => a > e.$1.height ? a : e.$1.height));
@@ -203,7 +206,7 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
       final barcode = s.barcodes.entries.where((e) => e.value == code).map((e) => e.key).firstOrNull ?? code;
       return <RBlock>[
         RCols([(ln['item_name'] ?? code).toString().toUpperCase(), q(ln['qty'] as num), s.money(ln['rate'] as num), s.money(amount + vat)],
-            [10, 3, 4, 4], [l, c, rt, rt], scales: const [0.8, 1, 1, 1]),
+            [10, 3, 4, 4], [l, c, rt, rt], scales: const [0.8, 1, 1, 1], wrap: const {0}),
         RCols([barcode, rate > 0 ? 'VAT@$pct% (${s.money(vat)})' : '', ''], [10, 7, 4], [l, l, rt], scale: 0.95),
       ];
   }
