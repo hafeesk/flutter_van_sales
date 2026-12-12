@@ -299,7 +299,7 @@ class BalancesScreen extends StatelessWidget {
                       s.selectCustomer(r['customer']);
                       Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()));
                     },
-                    child: const Text('Collect', style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text('Collection', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ]),
               ]),

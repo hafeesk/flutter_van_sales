@@ -94,7 +94,6 @@ class _CustomerStepState extends State<CustomerStep> {
 
   Widget _row(BuildContext context, AppState s, Map<String, dynamic> c) {
     final st = s.customerStatus(c['name']);
-    final owed = s.outstanding(c['name']);
     final name = (c['customer_name'] ?? c['name']).toString();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -122,7 +121,7 @@ class _CustomerStepState extends State<CustomerStep> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
-                  Text(owed > 0 ? 'Owes ${s.money(owed)}' : (c['mobile_no'] ?? 'Nothing owed'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                  Text((c['mobile_no'] ?? '').toString(), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
                 ]),
               ),
               StatusChip(st.label, st.kind),

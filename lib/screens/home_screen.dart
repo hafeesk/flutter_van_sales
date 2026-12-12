@@ -52,9 +52,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final owe = s.customers.where((c) => s.outstanding(c['name']) > 0).toList();
     final invoicesToday = s.todayDocs.where((d) => d['kind'] == 'invoice' && !AppState.isVoid(d)).length;
-    final oweTotal = owe.fold(0.0, (a, c) => a + s.outstanding(c['name']));
     final total = s.customers.length;
     final visited = s.visitedCount;
     final lowCount = s.items.where((i) => s.onVan(i['item_code']) > 0 && s.onVan(i['item_code']) <= s.lowStockAt).length;
@@ -250,7 +248,7 @@ class HomeScreen extends StatelessWidget {
                 childAspectRatio: 1.4,
                 children: [
                   _Tile(Icons.shopping_cart_outlined, 'New sale', 'Pick a shop', const [Color(0xFF2563EB), Color(0xFF1D4ED8)], () => startSale(context)),
-                  _Tile(Icons.payments_outlined, 'Collect', owe.isEmpty ? 'Nobody owes' : '${owe.length} owe ${s.money(oweTotal)}', const [Color(0xFF059669), Color(0xFF047857)],
+                  _Tile(Icons.payments_outlined, 'Collection', 'Take a payment', const [Color(0xFF059669), Color(0xFF047857)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()))),
                   _Tile(Icons.inventory_2_outlined, 'Van stock', lowCount > 0 ? '$lowCount running low' : 'All good', const [Color(0xFFD97706), Color(0xFFB45309)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockScreen()))),
@@ -426,7 +424,7 @@ class RouteScreen extends StatelessWidget {
                 child: Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w800, color: done ? AppColors.good : AppColors.ink)),
               ),
               title: Text(c['customer_name'] ?? c['name'], style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(s.outstanding(c['name']) > 0 ? 'Owes ${s.money(s.outstanding(c['name']))}' : (c['mobile_no'] ?? '')),
+              subtitle: Text((c['mobile_no'] ?? '').toString()),
               trailing: StatusChip(st.label, st.kind),
               onTap: () => startSale(context, customer: c['name']),
               onLongPress: done ? null : () => HomeScreen.noSale(context, s, c),

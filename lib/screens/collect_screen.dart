@@ -150,7 +150,7 @@ class _CollectScreenState extends State<CollectScreen> {
     if (_mode != null && !shownModes.contains(_mode)) shownModes = [...shownModes.take(3), _mode!];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Collect money', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+      appBar: AppBar(title: const Text('Collection', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         // ---------- 1. customer ----------
         _label('1', 'Customer'),
