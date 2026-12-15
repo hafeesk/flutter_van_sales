@@ -33,7 +33,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     final shown = all.where((d) {
       return switch (filter) {
         'van' => d['source'] == 'van',
-        'erpnext' => d['source'] == 'erpnext',
+        'drafts' => d['draft'] == true && !AppState.isVoid(d),
         'changed' => d['changed_note'] != null || changedNames.contains(d['name']),
         _ => true,
       };
@@ -69,7 +69,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [('all', 'All'), ('van', 'From van'), ('erpnext', 'From ERPNext'), ('changed', 'Changed')]
+              children: [('all', 'All'), ('drafts', 'Drafts'), ('van', 'From van'), ('changed', 'Changed')]
                   .map((f) => Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(

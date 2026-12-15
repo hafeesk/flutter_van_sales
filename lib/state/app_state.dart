@@ -1118,6 +1118,30 @@ class AppState extends ChangeNotifier {
     _customerIndexFor = null;
   }
 
+  /// Submit a draft invoice made in the app. Not sent yet: it is simply sent
+  /// as a normal (submitted) invoice. Already in ERPNext: submitted there now
+  /// (needs signal). Returns a short message for the driver.
+  Future<String> submitDraft(Map<String, dynamic> d) async {
+    final doc = localDoc(d['localId'].toString()) ?? d;
+    if (doc['status'] != 'synced') {
+      doc['draft'] = false;
+      await LocalStore.docs.put(doc['localId'], doc);
+      notifyListeners();
+      sync();
+      return 'Will be submitted with the next sync';
+    }
+    final r = Map<String, dynamic>.from(await client.post('van_sales.api.submit_draft', {'pos_profile': posProfile, 'name': doc['name']}) as Map);
+    doc
+      ..['draft'] = false
+      ..['erp_status'] = r['status']
+      ..['grand'] = ((r['grand_total'] ?? doc['grand']) as num).toDouble()
+      ..['outstanding'] = ((r['outstanding_amount'] ?? doc['grand']) as num).toDouble()
+      ..['server_modified'] = r['modified'];
+    await LocalStore.docs.put(doc['localId'], doc);
+    notifyListeners();
+    return 'Submitted in ERPNext';
+  }
+
   Future<void> _enqueue(String id, Map<String, dynamic> doc) async {
     await LocalStore.docs.put(id, doc);
     await LocalStore.queue.add(id);

@@ -25,6 +25,8 @@ class HomeScreen extends StatelessWidget {
 
   Future<void> _menu(BuildContext context, AppState s, String v) async {
     switch (v) {
+      case 'drafts':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const InvoicesScreen(initialFilter: 'drafts')));
       case 'invoices':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const InvoicesScreen()));
       case 'route':
@@ -113,6 +115,7 @@ class HomeScreen extends StatelessWidget {
                       onSelected: (v) => _menu(context, s, v),
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'invoices', child: Text('Invoices')),
+                        PopupMenuItem(value: 'drafts', child: Text('Draft invoices')),
                         PopupMenuItem(value: 'route', child: Text('Full route list')),
                         PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),
                         PopupMenuItem(value: 'reprint_dn', child: Text('Reprint last delivery note')),

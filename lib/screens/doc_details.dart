@@ -80,6 +80,43 @@ void showInvoiceDetails(BuildContext context, Map<String, dynamic> d) {
       if (d['outstanding'] != null && (d['outstanding'] as num) > 0) _row('Still to pay', s.money(d['outstanding'] as num)),
       _row('Sale type', d['on_credit'] == true ? 'Credit' : 'Paid'),
       const SizedBox(height: 16),
+      if (d['draft'] == true && !voided) ...[
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: AppColors.warnBg, borderRadius: BorderRadius.circular(12)),
+          child: const Text('Draft — not submitted. No stock has moved and no payment is linked. Submit it to make it a real sale (added to the customer\'s account).',
+              style: TextStyle(fontSize: 13)),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.good),
+          onPressed: () async {
+            final ok = await showDialog<bool>(
+              context: sheet,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Submit this invoice?'),
+                content: Text('${s.customerName(d['customer'])} · ${s.money(d['grand'] as num)} ${s.currency}\n\nStock leaves the van and the amount goes on the customer\'s account. This can\'t be undone from the app.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+                  FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
+                ],
+              ),
+            );
+            if (ok != true) return;
+            final ctx = Navigator.of(sheet).context;
+            if (sheet.mounted) Navigator.pop(sheet);
+            try {
+              final msg = await s.submitDraft(d);
+              if (ctx.mounted) toast(ctx, msg);
+            } catch (e) {
+              if (ctx.mounted) toast(ctx, 'Could not submit: $e', error: true);
+            }
+          },
+          icon: const Icon(Icons.check_circle_outline),
+          label: const Text('Submit invoice'),
+        ),
+        const SizedBox(height: 10),
+      ],
       if (voided)
         FilledButton(onPressed: null, child: Text('${d['erp_status']} — cannot print'))
       else
