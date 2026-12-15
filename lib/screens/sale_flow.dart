@@ -137,6 +137,28 @@ class _CustomerStepState extends State<CustomerStep> {
 class ReviewStep extends StatelessWidget {
   const ReviewStep({super.key});
 
+  Future<void> _draft(BuildContext context, AppState s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Save as draft?'),
+        content: const Text('The invoice goes to ERPNext as a Draft. It is not submitted: no stock moves and no payment is taken until someone submits it in ERPNext.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Save draft')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      final id = await s.saveInvoice(onCredit: true, draft: true);
+      if (!context.mounted) return;
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => SaleDone(invoiceId: id)), (r) => r.isFirst);
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
   Future<void> _credit(BuildContext context, AppState s) async {
     try {
       final id = await s.saveInvoice(onCredit: true);
@@ -242,6 +264,12 @@ class ReviewStep extends StatelessWidget {
             const Text('Add to their account'),
             Text(creditText, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: creditOk ? AppColors.good : AppColors.bad)),
           ]),
+        ),
+        const SizedBox(height: 4),
+        TextButton.icon(
+          onPressed: s.cart.isEmpty ? null : () => _draft(context, s),
+          icon: const Icon(Icons.edit_note),
+          label: const Text('Save as draft (submit later in ERPNext)'),
         ),
       ]),
     );
@@ -632,13 +660,13 @@ class _SaleDoneState extends State<SaleDone> {
             ),
           ),
           const SizedBox(height: 16),
-          const Text('Sale complete', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+          Text(doc['draft'] == true ? 'Draft saved' : 'Sale complete', textAlign: TextAlign.center, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text.rich(
             TextSpan(style: const TextStyle(fontSize: 16, color: AppColors.muted, height: 1.5), children: [
-              TextSpan(text: '${s.customerName(doc['customer'])} ${paid ? 'paid' : 'owes'} '),
+              TextSpan(text: doc['draft'] == true ? 'Draft invoice for ${s.customerName(doc['customer'])}: ' : '${s.customerName(doc['customer'])} ${paid ? 'paid' : 'owes'} '),
               TextSpan(text: '${s.money(doc['grand'] as num)} ${s.currency}', style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700)),
-              TextSpan(text: paid ? ' by ${widget.paidMode}.' : ' (added to their account).'),
+              TextSpan(text: doc['draft'] == true ? ' — submit it in ERPNext.' : paid ? ' by ${widget.paidMode}.' : ' (added to their account).'),
               if (widget.change > 0) TextSpan(text: '\nChange given: ${s.money(widget.change)}'),
             ]),
             textAlign: TextAlign.center,

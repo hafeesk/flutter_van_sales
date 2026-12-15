@@ -52,7 +52,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final invoicesToday = s.todayDocs.where((d) => d['kind'] == 'invoice' && !AppState.isVoid(d)).length;
+    final invoicesToday = s.todayDocs.where((d) => d['kind'] == 'invoice' && AppState.isSale(d)).length;
     final total = s.customers.length;
     final visited = s.visitedCount;
     final lowCount = s.items.where((i) => s.onVan(i['item_code']) > 0 && s.onVan(i['item_code']) <= s.lowStockAt).length;

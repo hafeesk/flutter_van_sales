@@ -347,9 +347,12 @@ class AppState extends ChangeNotifier {
 
   // ---------- today ----------
   List<Map<String, dynamic>> get todayDocs => localDocs.where((d) => d['date'] == today).toList();
-  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).fold(0.0, (a, d) => a + (d['grand'] as num)));
+  double get salesToday => round(todayDocs.where((d) => d['kind'] == 'invoice' && isSale(d)).fold(0.0, (a, d) => a + (d['grand'] as num)));
   /// Cancelled or deleted in ERPNext: left out of reports, dashboard and shift totals.
   static bool isVoid(Map<String, dynamic> d) => d['erp_status'] == 'Cancelled' || d['erp_status'] == 'Deleted';
+
+  /// Counts as a sale in today's totals / reports: not cancelled and not a draft.
+  static bool isSale(Map<String, dynamic> d) => !isVoid(d) && d['draft'] != true;
 
   double get collectedToday => round(todayDocs.where((d) => d['kind'] == 'payment' && !isVoid(d)).fold(0.0, (a, d) => a + (d['amount'] as num)));
   bool visitedToday(String customer) => todayDocs.any((d) => d['customer'] == customer);
@@ -484,8 +487,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// Saves the cart as a local Sales Invoice and queues it. Returns its localId.
-  Future<String> saveInvoice({required bool onCredit}) async {
-    final problem = cartProblem(onCredit: onCredit);
+  /// [draft]: saved in ERPNext as a Draft (not submitted): no stock or
+  /// accounting until someone submits it there; no payment is taken.
+  Future<String> saveInvoice({required bool onCredit, bool draft = false}) async {
+    final problem = cartProblem(onCredit: onCredit && !draft);
     if (problem != null) throw ErpException(problem);
     final id = _uuid.v4();
     final doc = {
@@ -493,6 +498,7 @@ class AppState extends ChangeNotifier {
       'localId': id,
       'shift': shift?['name'],
       'on_credit': onCredit,
+      'draft': draft,
       'user': user,
       'customer': cartCustomer,
       'date': today,
@@ -517,7 +523,7 @@ class AppState extends ChangeNotifier {
     cartRates.clear();
     notifyListeners();
     sync(); // fire and forget; stays queued if offline
-    recordVisit(customer: doc['customer'] as String, outcome: 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
+    recordVisit(customer: doc['customer'] as String, outcome: draft ? 'Draft order' : 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
     return id;
   }
 
@@ -741,7 +747,7 @@ class AppState extends ChangeNotifier {
     bool inRange(Map<String, dynamic> d) => (d['date'] ?? '').toString().compareTo(start) >= 0 && (d['date'] ?? '').toString().compareTo(today) <= 0;
     String time(Map<String, dynamic> d) => (d['created'] ?? d['visited_at'] ?? '').toString().length >= 16 ? (d['created'] ?? d['visited_at']).toString().substring(11, 16) : '';
     final docs = localDocs.where(inRange).toList()..sort((a, b) => (b['created'] ?? b['visited_at'] ?? '').toString().compareTo((a['created'] ?? a['visited_at'] ?? '').toString()));
-    final invoices = docs.where((d) => d['kind'] == 'invoice' && !isVoid(d) && d['is_return'] != true);
+    final invoices = docs.where((d) => d['kind'] == 'invoice' && isSale(d) && d['is_return'] != true);
     switch (kind) {
       case 'sold':
       case 'credit':
@@ -817,7 +823,7 @@ class AppState extends ChangeNotifier {
   }
 
   Map<String, dynamic> localTodayReport() {
-    final inv = todayDocs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).toList();
+    final inv = todayDocs.where((d) => d['kind'] == 'invoice' && isSale(d)).toList();
     final items = <String, Map<String, dynamic>>{};
     for (final d in inv) {
       for (final l in LocalStore.list(d['lines'])) {
@@ -956,7 +962,7 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> localShiftSummary() {
     final name = shift!['name'];
     final docs = localDocs.where((d) => d['shift'] == name);
-    final invoices = docs.where((d) => d['kind'] == 'invoice' && !isVoid(d)).toList();
+    final invoices = docs.where((d) => d['kind'] == 'invoice' && isSale(d)).toList();
     final received = <String, double>{};
     for (final p in docs.where((d) => d['kind'] == 'payment' && !isVoid(d))) {
       received[p['mode']] = (received[p['mode']] ?? 0) + (p['amount'] as num).toDouble();
@@ -1328,6 +1334,7 @@ class AppState extends ChangeNotifier {
       ..['tax'] = ((inv['total_taxes_and_charges'] ?? 0) as num).toDouble()
       ..['outstanding'] = ((inv['outstanding_amount'] ?? 0) as num).toDouble()
       ..['erp_status'] = inv['docstatus'] == 2 ? 'Cancelled' : inv['status']
+      ..['draft'] = inv['docstatus'] == 0
       ..['server_modified'] = inv['modified'];
     if (items.isNotEmpty && inv['docstatus'] != 2) d['lines'] = items;
     if (what != null) d['changed_note'] = what;
@@ -1493,6 +1500,7 @@ class AppState extends ChangeNotifier {
     final st = (d['erp_status'] ?? '').toString();
     if (st == 'Cancelled') return (label: 'Cancelled', kind: 'bad');
     if (st == 'Deleted') return (label: 'Deleted in ERPNext', kind: 'bad');
+    if (d['draft'] == true) return (label: 'Draft in ERPNext', kind: 'warn');
     if (d['is_return'] == true || st == 'Return' || st == 'Credit Note Issued') return (label: st == 'Credit Note Issued' ? 'Returned' : 'Return', kind: 'neutral');
     final out = (d['outstanding'] as num?)?.toDouble();
     if (out == null) return (label: 'Saved', kind: 'good');

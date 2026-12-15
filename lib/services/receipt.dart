@@ -218,6 +218,7 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
     RRule(dashed: true),
     RCols([ret ? 'Credit Note' : 'Tax Invoice', ret ? 'إشعار دائن' : 'فاتورة ضريبية'], [1, 1], [l, rt], scale: 1.6, bold: true),
     if (AppState.isVoid(doc)) RText('*** ${doc['erp_status'].toString().toUpperCase()} ***', bold: true),
+    if (doc['draft'] == true) RText('*** DRAFT — NOT SUBMITTED ***', bold: true),
     RRule(dashed: true),
     RCols(['BILL # $number', DateFormat('dd/MMM/yyyy - h:mm:ss a').format(created)], [1, 1], [l, rt], scale: 0.95),
     RCols(['VAN : ${p['name'] ?? s.posProfile}', 'SALESMAN : ${(doc['user'] ?? s.user).toString().split('@').first.toUpperCase()}'], [1, 1], [l, rt], scale: 0.95),
