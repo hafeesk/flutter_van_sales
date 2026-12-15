@@ -116,6 +116,17 @@ void showInvoiceDetails(BuildContext context, Map<String, dynamic> d) {
           label: const Text('Submit invoice'),
         ),
         const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () {
+            final nav = Navigator.of(sheet);
+            nav.pop();
+            s.editDraft(d);
+            nav.push(MaterialPageRoute(builder: (_) => const ItemsStep()));
+          },
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Edit items / quantities'),
+        ),
+        const SizedBox(height: 10),
       ],
       if (voided)
         FilledButton(onPressed: null, child: Text('${d['erp_status']} — cannot print'))

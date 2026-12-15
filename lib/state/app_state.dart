@@ -457,6 +457,25 @@ class AppState extends ChangeNotifier {
   void clearCart() {
     cart.clear();
     cartRates.clear();
+    editingDraftId = null;
+    notifyListeners();
+  }
+
+  /// Draft invoice being edited in the sale screens (its localId), or null.
+  String? editingDraftId;
+
+  /// Loads a draft invoice into the cart so it can be changed and saved again.
+  void editDraft(Map<String, dynamic> d) {
+    cart.clear();
+    cartRates.clear();
+    for (final l in LocalStore.list(d['lines'])) {
+      final code = l['item_code'].toString();
+      cart[code] = (cart[code] ?? 0) + (l['qty'] as num).toDouble();
+      final rate = (l['rate'] as num).toDouble();
+      if ((rate - priceOf(code)).abs() >= 0.0005) cartRates[code] = rate;
+    }
+    cartCustomer = d['customer']?.toString();
+    editingDraftId = d['localId'].toString();
     notifyListeners();
   }
 
@@ -492,6 +511,7 @@ class AppState extends ChangeNotifier {
   Future<String> saveInvoice({required bool onCredit, bool draft = false}) async {
     final problem = cartProblem(onCredit: onCredit && !draft);
     if (problem != null) throw ErpException(problem);
+    if (editingDraftId != null) return _saveEditedDraft(onCredit: onCredit, draft: draft);
     final id = _uuid.v4();
     final doc = {
       'kind': 'invoice',
@@ -1116,6 +1136,58 @@ class AppState extends ChangeNotifier {
     }
     if (cartCustomer == ref) cartCustomer = name;
     _customerIndexFor = null;
+  }
+
+  List<Map<String, dynamic>> _cartLines() => cart.entries
+      .map((e) => {
+            'item_code': e.key,
+            'item_name': item(e.key)?['item_name'] ?? e.key,
+            'qty': e.value,
+            'rate': rateOf(e.key),
+            'price_list_rate': priceOf(e.key),
+            'amount': round(e.value * rateOf(e.key)),
+          })
+      .toList();
+
+  /// Saves the cart back into the draft being edited. Not sent yet: the
+  /// queued draft is simply changed. Already in ERPNext: updated there now
+  /// (and submitted too unless it stays a draft) — needs signal.
+  Future<String> _saveEditedDraft({required bool onCredit, required bool draft}) async {
+    final id = editingDraftId!;
+    final doc = localDoc(id);
+    if (doc == null) throw ErpException('Draft not found on this phone');
+    final lines = _cartLines();
+    if (doc['status'] == 'synced') {
+      final r = Map<String, dynamic>.from(await client.post('van_sales.api.update_draft', {
+        'pos_profile': posProfile,
+        'name': doc['name'],
+        'lines': lines,
+        'submit': draft ? 0 : 1,
+      }) as Map);
+      doc
+        ..['erp_status'] = r['status']
+        ..['grand'] = ((r['grand_total'] ?? cartGrand) as num).toDouble()
+        ..['net'] = ((r['net_total'] ?? cartNet) as num).toDouble()
+        ..['tax'] = ((r['total_taxes_and_charges'] ?? cartTax) as num).toDouble()
+        ..['outstanding'] = ((r['outstanding_amount'] ?? cartGrand) as num).toDouble()
+        ..['server_modified'] = r['modified'];
+    } else {
+      doc
+        ..['net'] = cartNet
+        ..['tax'] = cartTax
+        ..['grand'] = cartGrand;
+    }
+    doc
+      ..['lines'] = lines
+      ..['draft'] = draft
+      ..['on_credit'] = onCredit;
+    await LocalStore.docs.put(id, doc);
+    cart.clear();
+    cartRates.clear();
+    editingDraftId = null;
+    notifyListeners();
+    sync();
+    return id;
   }
 
   /// Submit a draft invoice made in the app. Not sent yet: it is simply sent

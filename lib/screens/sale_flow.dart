@@ -15,6 +15,7 @@ import 'widgets.dart';
 void startSale(BuildContext context, {String? customer}) {
   if (!licenseAllows(context)) return;
   final s = context.read<AppState>();
+  if (s.editingDraftId != null) s.clearCart(); // a new sale is not the draft being edited
   if (customer != null) {
     if (s.cartCustomer != customer) s.clearCart();
     s.selectCustomer(customer);
@@ -183,6 +184,14 @@ class ReviewStep extends StatelessWidget {
         const StepHeader(3),
         Expanded(
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            if (s.editingDraftId != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: AppColors.warnBg, borderRadius: BorderRadius.circular(12)),
+                child: const Text('Editing a draft invoice. "Save as draft" keeps it a draft; "Pays now" or "Add to their account" submits it.',
+                    style: TextStyle(fontSize: 13)),
+              ),
             Row(children: [
               const Expanded(child: Text('Check the order', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('+ Add more', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
