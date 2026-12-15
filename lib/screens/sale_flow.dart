@@ -203,7 +203,7 @@ class ReviewStep extends StatelessWidget {
                         ),
                       ]),
                       const SizedBox(height: 8),
-                      InlineLineEditor(key: ValueKey('review-$code'), code: code, qtyOnly: true),
+                      InlineLineEditor(key: ValueKey('review-$code'), code: code),
                     ]),
                   ),
                 ),
