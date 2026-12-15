@@ -543,7 +543,7 @@ class AppState extends ChangeNotifier {
     cartRates.clear();
     notifyListeners();
     sync(); // fire and forget; stays queued if offline
-    recordVisit(customer: doc['customer'] as String, outcome: draft ? 'Draft order' : 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
+    recordVisit(customer: doc['customer'] as String, outcome: 'Sale', amount: cartGrandOf(doc), refKind: 'invoice', ref: 'local:$id');
     return id;
   }
 
