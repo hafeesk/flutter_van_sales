@@ -31,6 +31,9 @@ jobs:
         run: |
           flutter create --org com.vkr --project-name van_sales --platforms android .
           rm -rf test   # template test refers to the template app, not ours
+          # app icon (Nefily logo) from branding/android/mipmap-*/ic_launcher.png
+          cp -r branding/android/* android/app/src/main/res/
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
 
       - name: Configure Android (permissions, min SDK, app name)
         run: |
