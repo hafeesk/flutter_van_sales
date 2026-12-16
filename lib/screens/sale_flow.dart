@@ -166,6 +166,8 @@ class ReviewStep extends StatelessWidget {
   }
 
   Future<void> _credit(BuildContext context, AppState s) async {
+    if (!await confirmSubmit(context, s, 'Added to ${s.customerName(s.cartCustomer)}\'s account (credit).')) return;
+    if (!context.mounted) return;
     try {
       final id = await s.saveInvoice(onCredit: true);
       if (!context.mounted) return;
@@ -343,6 +345,8 @@ class _PayStepState extends State<PayStep> {
   }
 
   Future<void> _confirm(AppState s, double due, double received) async {
+    if (!await confirmSubmit(context, s, 'Paid now: ${s.money(received)} ${s.currency}.')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       final customer = s.cartCustomer!;
@@ -774,4 +778,27 @@ class _SaleDoneState extends State<SaleDone> {
           button,
         ]),
       );
+}
+
+
+/// "Submit this invoice?" before a sale is saved as a submitted invoice.
+Future<bool> confirmSubmit(BuildContext context, AppState s, String how) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.receipt_long_outlined, color: AppColors.accent, size: 32),
+      title: const Text('Submit this invoice?'),
+      content: Text(
+        '${s.customerName(s.cartCustomer)}\n'
+        '${s.cart.length} items · ${s.money(s.cartGrand)} ${s.currency}\n\n'
+        '$how\nOnce submitted it can only be changed in ERPNext.',
+        style: const TextStyle(fontSize: 15, height: 1.4),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(110, 48)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
+      ],
+    ),
+  );
+  return ok == true;
 }
