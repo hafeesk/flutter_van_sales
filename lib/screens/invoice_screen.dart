@@ -28,18 +28,13 @@ class _ItemsStepState extends State<ItemsStep> {
     final item = s.itemByBarcode(code);
     if (item == null) {
       toast(context, 'No item with barcode $code', error: true);
-    } else if (s.onVan(item) <= (s.cart[item] ?? 0)) {
-      toast(context, 'No more ${s.item(item)?['item_name']} on the van', error: true);
     } else {
       s.addItem(item);
     }
   }
 
+  // stock is not checked: every item can be sold (the van balance is only shown)
   void _add(AppState s, String code) {
-    if ((s.cart[code] ?? 0) >= s.onVan(code)) {
-      toast(context, 'Only ${s.onVan(code).toStringAsFixed(0)} on the van', error: true);
-      return;
-    }
     s.addItem(code);
   }
 
@@ -82,7 +77,7 @@ class _ItemsStepState extends State<ItemsStep> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final cust = s.customer(s.cartCustomer);
-    final sellable = s.items.where((i) => s.onVan(i['item_code']) > 0 || s.cart.containsKey(i['item_code'])).toList();
+    final sellable = s.items; // all items, whatever the van stock
     final perGroup = <String, int>{};
     for (final i in sellable) {
       final g = (i['item_group'] ?? '').toString();
@@ -429,7 +424,6 @@ class _ListRow extends StatelessWidget {
           void ok() {
             final n = double.tryParse(c.text.trim().replaceAll(',', '.'));
             if (n == null || n < 0) return set(() => err = 'Enter a number');
-            if (n > max) return set(() => err = 'Only ${fmtQty(max)} on the van');
             Navigator.pop(ctx, n);
           }
 

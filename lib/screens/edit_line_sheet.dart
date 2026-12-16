@@ -39,9 +39,8 @@ class _EditLineState extends State<_EditLine> {
   }
 
   void _save() {
-    final qty = _n(_qty), rate = _n(_rate), onVan = s.onVan(widget.code);
+    final qty = _n(_qty), rate = _n(_rate);
     if (qty <= 0) return setState(() => _error = 'Enter a quantity');
-    if (qty > onVan) return setState(() => _error = 'Only ${fmtQty(onVan)} on the van');
     if (s.canChangeRate && rate <= 0) return setState(() => _error = 'Enter a price');
     s.setQty(widget.code, qty);
     if (s.canChangeRate) s.setRate(widget.code, rate);
@@ -214,11 +213,6 @@ class _InlineLineEditorState extends State<InlineLineEditor> {
   void _typedQty(AppState s, String t) {
     final q = _n(t);
     if (q == null || q <= 0) return setState(() => _warn = 'Enter a quantity (bin removes the item)');
-    final max = s.onVan(widget.code);
-    if (q > max) {
-      s.setQty(widget.code, max);
-      return setState(() => _warn = 'Only ${fmtQty(max)} on the van');
-    }
     setState(() => _warn = null);
     s.setQty(widget.code, q);
   }
@@ -303,7 +297,6 @@ class _InlineLineEditorState extends State<InlineLineEditor> {
               const SizedBox(width: 4),
               sq(Icons.add, () {
                 _qtyFocus.unfocus();
-                if (qty + 1 > s.onVan(code)) return setState(() => _warn = 'Only ${fmtQty(s.onVan(code))} on the van');
                 s.setQty(code, qty + 1);
               }, primary: true),
             ]),

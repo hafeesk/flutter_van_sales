@@ -494,7 +494,6 @@ class AppState extends ChangeNotifier {
     if (cart.isEmpty) return 'Add at least one item.';
     for (final e in cart.entries) {
       if (rateOf(e.key) <= 0) return 'No price for ${item(e.key)?['item_name'] ?? e.key} in ${profile['price_list']}.';
-      if (e.value > onVan(e.key)) return 'Only ${onVan(e.key).toStringAsFixed(0)} of ${item(e.key)?['item_name'] ?? e.key} on the van.';
     }
     if (onCredit) {
       final limit = creditLimit(cartCustomer!);
