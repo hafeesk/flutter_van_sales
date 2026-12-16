@@ -46,7 +46,7 @@ class _CustomerStepState extends State<CustomerStep> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     bool match(Map<String, dynamic> c) =>
-        q.isEmpty || '${c['customer_name']} ${c['name']} ${c['mobile_no'] ?? ''}'.toLowerCase().contains(q.toLowerCase());
+        q.isEmpty || searchMatch('${c['customer_name']} ${c['name']} ${c['mobile_no'] ?? ''} ${c['tax_id'] ?? ''}', q);
     final route = s.customers.where((c) => !s.visitedToday(c['name']) && match(c)).take(q.isEmpty ? 3 : 50).toList();
     final others = q.isEmpty ? s.customers.where((c) => !route.contains(c)).toList() : <Map<String, dynamic>>[];
 
@@ -59,7 +59,7 @@ class _CustomerStepState extends State<CustomerStep> {
             const Text('Who are you selling to?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
             TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Shop name or phone'),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Customer name, code or mobile'),
               style: const TextStyle(fontSize: 16),
               onChanged: (v) => setState(() => q = v),
             ),
@@ -122,7 +122,12 @@ class _CustomerStepState extends State<CustomerStep> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
-                  Text((c['mobile_no'] ?? '').toString(), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                  Text(
+                    [if (c['name'] != name && !c['name'].toString().startsWith('local:')) c['name'], c['mobile_no']]
+                        .where((e) => (e ?? '').toString().isNotEmpty)
+                        .join(' · '),
+                    style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                  ),
                 ]),
               ),
               StatusChip(st.label, st.kind),

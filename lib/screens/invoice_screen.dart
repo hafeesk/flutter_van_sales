@@ -93,7 +93,8 @@ class _ItemsStepState extends State<ItemsStep> {
     final sold = s.mostSold(days: 30);
     List<Map<String, dynamic>> shown;
     if (q.isNotEmpty) {
-      shown = sellable.where((i) => '${i['item_name']} ${i['item_code']}'.toLowerCase().contains(q.toLowerCase())).toList();
+      final byBarcode = s.itemByBarcode(q.trim());
+      shown = sellable.where((i) => i['item_code'] == byBarcode || searchMatch('${i['item_name']} ${i['item_code']}', q)).toList();
     } else if (group == mostSold) {
       final byCode = {for (final i in sellable) i['item_code']: i};
       shown = [for (final e in sold.entries) if (byCode[e.key] != null) byCode[e.key]!];
@@ -117,7 +118,7 @@ class _ItemsStepState extends State<ItemsStep> {
                 controller: _search,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Item name or code',
+                  hintText: 'Item name, code or barcode',
                   isDense: true,
                   filled: true,
                   fillColor: Colors.white,
@@ -485,6 +486,8 @@ class _ListRow extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text((item['item_name'] ?? code).toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.3, color: Color(0xFF1E293B))),
+                if ((item['item_name'] ?? code).toString() != code)
+                  Text(code, style: const TextStyle(fontSize: 11, color: AppColors.muted, height: 1.2)),
                 Text.rich(TextSpan(children: [
                   TextSpan(text: s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
                   TextSpan(

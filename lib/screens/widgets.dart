@@ -74,7 +74,7 @@ class _CustomerPickerState extends State<_CustomerPicker> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final list = s.customers
-        .where((c) => q.isEmpty || '${c['customer_name']} ${c['name']} ${c['mobile_no'] ?? ''}'.toLowerCase().contains(q.toLowerCase()))
+        .where((c) => q.isEmpty || searchMatch('${c['customer_name']} ${c['name']} ${c['mobile_no'] ?? ''} ${c['tax_id'] ?? ''}', q))
         .toList();
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.8,
@@ -83,7 +83,7 @@ class _CustomerPickerState extends State<_CustomerPicker> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: TextField(
             autofocus: true,
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search customer, ID or mobile'),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Customer name, code or mobile'),
             onChanged: (v) => setState(() => q = v),
           ),
         ),
@@ -281,4 +281,12 @@ class LicenseBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Search helper: every word typed must appear somewhere (any order, any case),
+/// so "rice 5" finds "Basmati Rice 5kg" and "CUST-0012" finds by code.
+bool searchMatch(String haystack, String query) {
+  final h = haystack.toLowerCase();
+  return query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(h.contains);
 }
