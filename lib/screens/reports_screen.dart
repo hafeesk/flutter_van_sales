@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
+import 'date_reports_screen.dart';
 import 'doc_details.dart';
 import 'invoice_screen.dart';
 import 'route_map_screen.dart';
@@ -132,6 +133,14 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             const SizedBox(width: 10),
             Expanded(child: _link('Visits & map', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteMapScreen())))),
           ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _link('Daily sales', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RangeReportScreen(report: RangeReport.sales))))),
+            const SizedBox(width: 10),
+            Expanded(child: _link('Stock sales', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RangeReportScreen(report: RangeReport.stock))))),
+          ]),
+          const SizedBox(height: 10),
+          _link('Payment collection', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RangeReportScreen(report: RangeReport.collection)))),
         ]),
       ),
     );

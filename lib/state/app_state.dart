@@ -841,6 +841,98 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ================= date-range reports (daily sales / stock sales / collection) =================
+  static String ymd(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// kind: sales | stock | collection. From ERPNext; offline, sales and
+  /// collection are worked out from this phone (stock needs signal).
+  Future<Map<String, dynamic>> rangeReport(String kind, DateTime from, DateTime to) async {
+    final method = switch (kind) {
+      'sales' => 'van_sales.api.daily_sales_report',
+      'stock' => 'van_sales.api.stock_sales_report',
+      _ => 'van_sales.api.collection_report',
+    };
+    try {
+      final r = await client.call(method, {'pos_profile': posProfile, 'from_date': ymd(from), 'to_date': ymd(to)});
+      return {...Map<String, dynamic>.from(r as Map), 'online': true};
+    } catch (e) {
+      if (kind == 'stock') rethrow;
+      return _localRangeReport(kind, ymd(from), ymd(to));
+    }
+  }
+
+  Map<String, dynamic> _localRangeReport(String kind, String from, String to) {
+    bool inRange(Map<String, dynamic> d) {
+      final dt = (d['date'] ?? '').toString();
+      return dt.compareTo(from) >= 0 && dt.compareTo(to) <= 0;
+    }
+
+    if (kind == 'sales') {
+      final inv = localDocs.where((d) => d['kind'] == 'invoice' && isSale(d) && inRange(d)).toList()
+        ..sort((a, b) => '${a['created']}'.compareTo('${b['created']}'));
+      final days = <String, Map<String, dynamic>>{};
+      final rows = <Map<String, dynamic>>[];
+      for (final d in inv) {
+        final grand = (d['grand'] as num).toDouble();
+        final credit = d['on_credit'] == true ? grand : 0.0;
+        final qty = LocalStore.list(d['lines']).fold(0.0, (a, l) => a + (l['qty'] as num).toDouble());
+        final day = days.putIfAbsent(d['date'], () => {'date': d['date'], 'invoices': 0, 'net': 0.0, 'tax': 0.0, 'grand': 0.0, 'credit': 0.0, 'paid': 0.0, 'qty': 0.0});
+        day['invoices'] = (day['invoices'] as int) + 1;
+        for (final (k, v) in [('net', (d['net'] as num? ?? 0).toDouble()), ('tax', (d['tax'] as num? ?? 0).toDouble()), ('grand', grand), ('credit', credit), ('paid', grand - credit), ('qty', qty)]) {
+          day[k] = (day[k] as double) + v;
+        }
+        rows.add({
+          'title': customerName(d['customer']),
+          'ref': d['name'] ?? 'Not synced yet',
+          'localId': d['localId'],
+          'date': d['date'],
+          'time': '${d['created'] ?? ''}'.length >= 16 ? '${d['created']}'.substring(11, 16) : '',
+          'net': d['net'],
+          'tax': d['tax'],
+          'amount': grand,
+          'outstanding': credit,
+          'doctype': 'Sales Invoice',
+        });
+      }
+      final list = days.values.toList()..sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));
+      final tot = {for (final k in ['invoices', 'net', 'tax', 'grand', 'credit', 'paid', 'qty']) k: list.fold<num>(0, (a, d) => a + (d[k] as num))};
+      return {'from': from, 'to': to, 'days': list, 'rows': rows, 'totals': tot, 'online': false};
+    }
+    final pays = localDocs.where((d) => d['kind'] == 'payment' && !isVoid(d) && inRange(d)).toList()
+      ..sort((a, b) => '${a['created']}'.compareTo('${b['created']}'));
+    final modes = <String, double>{};
+    final days = <String, Map<String, dynamic>>{};
+    final rows = <Map<String, dynamic>>[];
+    for (final d in pays) {
+      final amt = (d['amount'] as num).toDouble();
+      modes[d['mode']] = (modes[d['mode']] ?? 0) + amt;
+      final day = days.putIfAbsent(d['date'], () => {'date': d['date'], 'count': 0, 'amount': 0.0});
+      day['count'] = (day['count'] as int) + 1;
+      day['amount'] = (day['amount'] as double) + amt;
+      rows.add({
+        'title': customerName(d['customer']),
+        'ref': d['name'] ?? 'Not synced yet',
+        'localId': d['localId'],
+        'date': d['date'],
+        'time': '${d['created'] ?? ''}'.length >= 16 ? '${d['created']}'.substring(11, 16) : '',
+        'amount': amt,
+        'mode': d['mode'],
+        'reference_no': d['reference_no'],
+        'doctype': 'Payment Entry',
+      });
+    }
+    final m = modes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return {
+      'from': from,
+      'to': to,
+      'rows': rows,
+      'modes': [for (final e in m) {'mode': e.key, 'amount': e.value}],
+      'days': days.values.toList()..sort((a, b) => '${a['date']}'.compareTo('${b['date']}')),
+      'totals': {'count': rows.length, 'amount': modes.values.fold(0.0, (a, b) => a + b)},
+      'online': false,
+    };
+  }
+
   Map<String, dynamic> localTodayReport() {
     final inv = todayDocs.where((d) => d['kind'] == 'invoice' && isSale(d)).toList();
     final items = <String, Map<String, dynamic>>{};

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
+import 'date_reports_screen.dart';
 import 'invoices_screen.dart';
 import 'location_screen.dart';
 import 'printer_screen.dart';
@@ -33,6 +34,15 @@ class HomeScreen extends StatelessWidget {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteScreen()));
       case 'printer':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterScreen()));
+      case 'opening':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const OpeningEntryScreen()));
+      case 'closing':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const CloseShiftScreen()));
+      case 'r_sales':
+      case 'r_stock':
+      case 'r_collection':
+        final r = {'r_sales': RangeReport.sales, 'r_stock': RangeReport.stock}[v] ?? RangeReport.collection;
+        Navigator.push(context, MaterialPageRoute(builder: (_) => RangeReportScreen(report: r)));
       case 'reprint':
       case 'reprint_dn':
         final last = s.lastInvoice;
@@ -114,6 +124,13 @@ class HomeScreen extends StatelessWidget {
                       icon: const Icon(Icons.more_vert, color: Colors.white),
                       onSelected: (v) => _menu(context, s, v),
                       itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'opening', child: Text('Opening entry')),
+                        PopupMenuItem(value: 'closing', child: Text('Closing entry (End my day)')),
+                        PopupMenuDivider(),
+                        PopupMenuItem(value: 'r_sales', child: Text('Daily sales report')),
+                        PopupMenuItem(value: 'r_stock', child: Text('Stock sales report')),
+                        PopupMenuItem(value: 'r_collection', child: Text('Payment collection report')),
+                        PopupMenuDivider(),
                         PopupMenuItem(value: 'invoices', child: Text('Invoices')),
                         PopupMenuItem(value: 'drafts', child: Text('Draft invoices')),
                         PopupMenuItem(value: 'route', child: Text('Full route list')),

@@ -34,6 +34,13 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## Opening / closing entry & date reports (⋮ menu)
+- **Opening entry:** shows the open POS Opening Entry (number or "waiting for signal", start time, van, warehouse, opening amounts) with a shortcut to **Closing entry (End my day)**.
+- **Daily sales report:** From–To dates (Today, Yesterday, Last 7 days, This month or pick dates): total, paid now, on credit, VAT, totals by day and every invoice (tap to open/print). Works offline from the phone.
+- **Stock sales report:** item-wise van warehouse movement from the Stock Ledger — opening, loaded, sold (qty and value), returns, other out, closing — with search. Needs signal.
+- **Payment collection report:** payments collected, totals per payment mode and per day, and every payment (tap for receipt). Works offline from the phone.
+- Also linked from **My reports**. Needs the matching `van_sales` app update (`daily_sales_report`, `stock_sales_report`, `collection_report`).
+
 ## Item stock search (Van stock screen)
 - Search any item by name, code, item group or barcode, or tap **Scan**. The search covers all items, not only the ones on the van.
 - Each result shows the quantity on the van, a stock bar and today's sales.
