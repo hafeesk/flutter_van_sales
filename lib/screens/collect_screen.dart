@@ -108,12 +108,14 @@ class _CollectScreenState extends State<CollectScreen> {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, color: AppColors.muted),
             ),
+            const SizedBox(height: 12),
+            ErpNumber(doc['localId'].toString(), label: 'Receipt no'),
             const SizedBox(height: 20),
             OutlinedButton.icon(
                 onPressed: PrinterService.isSetUp || PrinterService.preview
                     ? () async {
                         try {
-                          final ok = await printWithPreview(ctx, paymentDocs(s, doc));
+                          final ok = await printWithPreview(ctx, paymentDocs(s, s.localDoc(doc['localId'].toString()) ?? doc));
                           if (ok && ctx.mounted) toast(ctx, 'Receipt printed');
                         } catch (e) {
                           if (ctx.mounted) toast(ctx, e.toString(), error: true);

@@ -290,3 +290,38 @@ bool searchMatch(String haystack, String query) {
   final h = haystack.toLowerCase();
   return query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(h.contains);
 }
+
+
+/// ERPNext document number of a document made on this phone, live: shows
+/// "Getting number from ERPNext…" until the sync gives it a name.
+class ErpNumber extends StatelessWidget {
+  final String localId;
+  final String label;
+  const ErpNumber(this.localId, {super.key, this.label = 'Invoice no'});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final d = s.localDoc(localId);
+    final name = (d?['name'] ?? '').toString();
+    final err = d?['status'] == 'error';
+    final (text, fg, bg, icon) = name.isNotEmpty
+        ? ('$label: $name', AppColors.good, AppColors.goodBg, Icons.tag)
+        : err
+            ? ('Not in ERPNext — refused, see Sync', AppColors.bad, AppColors.badBg, Icons.error_outline)
+            : s.syncing
+                ? ('Getting $label from ERPNext…', AppColors.accent, AppColors.accentBg, Icons.sync)
+                : ('$label: waiting for signal', AppColors.warn, AppColors.warnBg, Icons.cloud_off);
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 6),
+          Flexible(child: SelectableText(text, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg))),
+        ]),
+      ),
+    );
+  }
+}

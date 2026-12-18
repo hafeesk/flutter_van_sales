@@ -31,6 +31,7 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
   - Customers show plain-language status: *Can buy on credit*, *Overdue — collect first*, *Over credit limit*.
   - On Review, the driver chooses **Pays now** or **Add to their account**. The credit option is blocked when the customer has no credit left.
   - On Pay, the driver chooses Cash, Card or Cheque. For cash, quick-amount buttons show the change to give.
+- **ERPNext number:** Sale complete shows the ERPNext **Invoice no** (and Collection the **Receipt no**) as soon as the sync returns it; auto-print waits a few seconds for it so the receipt carries the ERPNext number (offline it prints the phone number VS-…).
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 

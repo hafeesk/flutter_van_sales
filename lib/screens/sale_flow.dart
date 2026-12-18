@@ -606,10 +606,25 @@ class _SaleDoneState extends State<SaleDone> {
   void initState() {
     super.initState();
     if (PrinterService.autoPrint && (PrinterService.isSetUp || PrinterService.preview)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _doPrint());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _waitForNumberThenPrint());
     } else {
       _print = PrinterService.isSetUp || PrinterService.preview ? 'idle' : 'off';
     }
+  }
+
+  /// Auto-print: wait up to 12 s for the sync so the receipt carries the
+  /// ERPNext invoice number; offline it prints straight away with the phone number.
+  Future<void> _waitForNumberThenPrint() async {
+    final s = context.read<AppState>();
+    setState(() => _print = 'printing');
+    for (var i = 0; i < 24; i++) {
+      final d = s.localDoc(widget.invoiceId);
+      if (d == null || (d['name'] ?? '').toString().isNotEmpty || d['status'] == 'error') break;
+      if (i > 2 && !s.syncing && !s.isLive) break; // no signal: don't keep the customer waiting
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+    }
+    if (mounted) await _doPrint();
   }
 
   /// [what]: null = the after-sale choice from printer settings, 'invoice' or 'delivery'.
@@ -637,6 +652,7 @@ class _SaleDoneState extends State<SaleDone> {
     final text = StringBuffer()
       ..writeln(s.company)
       ..writeln('Invoice for ${s.customerName(doc['customer'])} · ${doc['date']}')
+      ..writeln((doc['name'] ?? '').toString().isNotEmpty ? 'Invoice no: ${doc['name']}' : '')
       ..writeln();
     for (final l in lines) {
       text.writeln('${l['item_name']}  ${(l['qty'] as num).toStringAsFixed(0)} x ${s.money(l['rate'] as num)} = ${s.money(l['amount'] as num)}');
@@ -689,6 +705,8 @@ class _SaleDoneState extends State<SaleDone> {
             ]),
             textAlign: TextAlign.center,
           ),
+          const SizedBox(height: 14),
+          ErpNumber(widget.invoiceId, label: doc['draft'] == true ? 'Draft no' : 'Invoice no'),
           const SizedBox(height: 20),
           _actionCard(
             icon: Icons.print_outlined,
