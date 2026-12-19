@@ -6,6 +6,7 @@ import '../main.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
 import 'date_reports_screen.dart';
+import 'stock_ops_screens.dart';
 import 'invoices_screen.dart';
 import 'location_screen.dart';
 import 'printer_screen.dart';
@@ -34,6 +35,12 @@ class HomeScreen extends StatelessWidget {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteScreen()));
       case 'printer':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterScreen()));
+      case 'return':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesReturnScreen()));
+      case 'damage':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const DamagedStockScreen()));
+      case 'count':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const StockCountScreen()));
       case 'opening':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const OpeningEntryScreen()));
       case 'closing':
@@ -124,6 +131,10 @@ class HomeScreen extends StatelessWidget {
                       icon: const Icon(Icons.more_vert, color: Colors.white),
                       onSelected: (v) => _menu(context, s, v),
                       itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'return', child: Text('Sales return')),
+                        PopupMenuItem(value: 'damage', child: Text('Damaged stock')),
+                        PopupMenuItem(value: 'count', child: Text('Stock count (end of day)')),
+                        PopupMenuDivider(),
                         PopupMenuItem(value: 'opening', child: Text('Opening entry')),
                         PopupMenuItem(value: 'closing', child: Text('Closing entry (End my day)')),
                         PopupMenuDivider(),

@@ -298,6 +298,18 @@ class AppState extends ChangeNotifier {
           m[c] = (m[c] ?? 0) + (l['qty'] as num).toDouble();
         }
       }
+      // m holds qty going OUT of the van that ERPNext doesn't know yet
+      for (final d in localDocs.where((d) => const {'return', 'damage', 'stock_count'}.contains(d['kind']) && d['status'] != 'synced')) {
+        for (final l in LocalStore.list(d['lines'])) {
+          final c = l['item_code'].toString();
+          final q = switch (d['kind']) {
+            'return' => l['condition'] == 'damaged' ? 0.0 : -(l['qty'] as num).toDouble(), // good returns come back in
+            'damage' => (l['qty'] as num).toDouble(),
+            _ => d['mode'] == 'Adjust stock' ? ((l['system'] as num) - (l['counted'] as num)).toDouble() : 0.0,
+          };
+          m[c] = (m[c] ?? 0) + q;
+        }
+      }
       return m;
     }();
     return (binQty[code] ?? 0) - (unsynced[code] ?? 0);
@@ -336,8 +348,18 @@ class AppState extends ChangeNotifier {
         }
       }
     }
-    rows.removeWhere((r) => (r['amount'] as double) <= 0.0005);
+    // unsynced returns to credit: off the invoice returned against, else oldest first
     rows.sort((a, b) => (a['date'] ?? '').toString().compareTo((b['date'] ?? '').toString()));
+    for (final r in localDocs.where((d) => d['kind'] == 'return' && d['customer'] == customer && d['status'] != 'synced' && d['refund'] == 'credit')) {
+      var left = (r['grand'] as num).toDouble().abs();
+      for (final row in [...rows.where((x) => x['ref'] == r['against']), ...rows.where((x) => x['ref'] != r['against'])]) {
+        if (left <= 0.0005) break;
+        final take = min(left, row['amount'] as double);
+        row['amount'] = round((row['amount'] as double) - take);
+        left -= take;
+      }
+    }
+    rows.removeWhere((r) => (r['amount'] as double) <= 0.0005);
     return rows;
   }
 
@@ -1007,6 +1029,139 @@ class AppState extends ChangeNotifier {
     sync();
   }
 
+  // ================= sales return / damaged stock / stock count =================
+  String get damagedWarehouse => (profile['damaged_warehouse'] ?? '').toString();
+  String get stockCountMode => (profile['stock_count_mode'] ?? 'Supervisor review').toString();
+
+  /// The customer's van invoices on this phone that can still be returned
+  /// against (synced, submitted, not cancelled, last 60 days), newest first.
+  List<Map<String, dynamic>> returnableInvoices(String customer) {
+    final cutoff = _day.format(DateTime.now().subtract(const Duration(days: 60)));
+    return localDocs
+        .where((d) => d['kind'] == 'invoice' && d['customer'] == customer && isSale(d) && d['is_return'] != true && '${d['date']}'.compareTo(cutoff) >= 0)
+        .toList()
+      ..sort((a, b) => '${b['created']}'.compareTo('${a['created']}'));
+  }
+
+  /// Qty already returned on this phone against an invoice (ref = name or local:id), per item.
+  Map<String, double> returnedAgainst(String ref) {
+    final m = <String, double>{};
+    for (final r in localDocs.where((d) => d['kind'] == 'return' && d['against'] == ref && !isVoid(d))) {
+      for (final l in LocalStore.list(r['lines'])) {
+        m[l['item_code']] = (m[l['item_code']] ?? 0) + (l['qty'] as num).toDouble();
+      }
+    }
+    return m;
+  }
+
+  /// Queues a customer return (credit note). [lines]: {item_code, item_name, qty, rate, condition: good|damaged}.
+  /// [refund]: 'credit' (off what they owe) or a payment mode (paid back now).
+  Future<String> saveReturn({
+    required String customer,
+    String? against,
+    required List<Map<String, dynamic>> lines,
+    required String refund,
+    String reason = '',
+  }) async {
+    final rows = lines.where((l) => (l['qty'] as num) > 0).toList();
+    if (rows.isEmpty) throw ErpException('Add at least one item to return.');
+    if (rows.any((l) => l['condition'] == 'damaged') && damagedWarehouse.isEmpty) {
+      throw ErpException('Damaged returns need a Van Damaged Warehouse on the POS Profile. Ask the office to set it.');
+    }
+    for (final l in rows) {
+      l['amount'] = round((l['qty'] as num) * (l['rate'] as num));
+    }
+    final net = round(rows.fold(0.0, (a, l) => a + (l['amount'] as num).toDouble()));
+    final tax = round(net * taxRate / 100);
+    final id = _uuid.v4();
+    final doc = {
+      'kind': 'return',
+      'localId': id,
+      'shift': shift?['name'],
+      'user': user,
+      'customer': customer,
+      'against': against,
+      'refund': refund,
+      'reason': reason,
+      'date': today,
+      'lines': rows,
+      'net': net,
+      'tax': tax,
+      'grand': round(net + tax),
+      'status': 'queued',
+      'created': DateTime.now().toIso8601String(),
+    };
+    await _enqueue(id, doc);
+    notifyListeners();
+    sync();
+    return id;
+  }
+
+  /// Queues damaged / expired van stock: moved to the damaged warehouse (or written off).
+  Future<String> saveDamage(Map<String, double> qty, {String reason = ''}) async {
+    final rows = qty.entries.where((e) => e.value > 0).toList();
+    if (rows.isEmpty) throw ErpException('Enter the damaged quantity.');
+    for (final e in rows) {
+      if (e.value > onVan(e.key) + 0.0005) throw ErpException('Only ${onVan(e.key)} of ${item(e.key)?['item_name'] ?? e.key} on the van.');
+    }
+    final id = _uuid.v4();
+    await _enqueue(id, {
+      'kind': 'damage',
+      'localId': id,
+      'shift': shift?['name'],
+      'user': user,
+      'date': today,
+      'reason': reason,
+      'to': damagedWarehouse.isEmpty ? 'Written off' : damagedWarehouse,
+      'lines': [
+        for (final e in rows) {'item_code': e.key, 'item_name': item(e.key)?['item_name'] ?? e.key, 'qty': e.value, 'rate': priceOf(e.key), 'reason': reason}
+      ],
+      'status': 'queued',
+      'created': DateTime.now().toIso8601String(),
+    });
+    notifyListeners();
+    sync();
+    return id;
+  }
+
+  /// Queues the end-of-day physical count. [counted]: item → qty found on the van.
+  /// Lines carry the phone's expected qty and the variance (qty and value at selling price).
+  Future<String> saveStockCount(Map<String, double> counted, {String note = ''}) async {
+    if (counted.isEmpty) throw ErpException('Count at least one item.');
+    final id = _uuid.v4();
+    final lines = [
+      for (final e in counted.entries)
+        {
+          'item_code': e.key,
+          'item_name': item(e.key)?['item_name'] ?? e.key,
+          'system': onVan(e.key),
+          'counted': e.value,
+          'diff': round(e.value - onVan(e.key)),
+          'value': round((e.value - onVan(e.key)) * priceOf(e.key)),
+        }
+    ];
+    await _enqueue(id, {
+      'kind': 'stock_count',
+      'localId': id,
+      'shift': shift?['name'],
+      'user': user,
+      'date': today,
+      'mode': stockCountMode,
+      'note': note,
+      'lines': lines,
+      'variance_value': round(lines.fold(0.0, (a, l) => a + (l['value'] as num).toDouble())),
+      'status': 'queued',
+      'created': DateTime.now().toIso8601String(),
+    });
+    notifyListeners();
+    sync();
+    return id;
+  }
+
+  /// Today's returns, damage and counts on this phone (for the shift close / reports).
+  List<Map<String, dynamic>> stockDocsToday(String kind) =>
+      todayDocs.where((d) => d['kind'] == kind && !isVoid(d)).toList()..sort((a, b) => '${b['created']}'.compareTo('${a['created']}'));
+
   /// Shift open/close can't be deleted: everything sold in the shift hangs on it.
   static bool canDiscard(Map<String, dynamic> d) => d['kind'] != 'open_shift' && d['kind'] != 'close_shift';
 
@@ -1078,13 +1233,18 @@ class AppState extends ChangeNotifier {
     for (final p in docs.where((d) => d['kind'] == 'payment' && !isVoid(d))) {
       received[p['mode']] = (received[p['mode']] ?? 0) + (p['amount'] as num).toDouble();
     }
+    final returns = docs.where((d) => d['kind'] == 'return' && !isVoid(d)).toList();
+    for (final r in returns.where((r) => r['refund'] != 'credit')) {
+      received[r['refund']] = (received[r['refund']] ?? 0) - (r['grand'] as num).toDouble(); // cash paid back
+    }
+    final returnsTotal = round(returns.fold(0.0, (a, r) => a + (r['grand'] as num).toDouble()));
     final opening = {for (final b in LocalStore.list(shift!['opening'])) b['mode'].toString(): ((b['amount'] ?? 0) as num).toDouble()};
     final modes = <Map<String, dynamic>>[];
     for (final m in {...opening.keys, ...received.keys}) {
       final o = opening[m] ?? 0, r = received[m] ?? 0;
       modes.add({'mode': m, 'opening': o, 'received': r, 'expected': round(o + r)});
     }
-    final sales = round(invoices.fold(0.0, (a, d) => a + (d['grand'] as num)));
+    final sales = round(invoices.fold(0.0, (a, d) => a + (d['grand'] as num)) - returnsTotal);
     final collected = round(received.values.fold(0.0, (a, b) => a + b));
     return {
       'shift': shiftIsLocal ? 'Opened offline' : name,
@@ -1093,6 +1253,8 @@ class AppState extends ChangeNotifier {
       'sales_total': sales,
       'collected_total': collected,
       'credit_total': sales > collected ? round(sales - collected) : 0.0,
+      'return_count': returns.length,
+      'returns_total': returnsTotal,
       'modes': modes,
       'online': false,
     };
@@ -1439,7 +1601,12 @@ class AppState extends ChangeNotifier {
           ..['status'] = 'synced'
           ..['name'] = r['name']
           ..remove('error');
-        if (r['grand_total'] != null) doc['grand'] = (r['grand_total'] as num).toDouble();
+        if (r['grand_total'] != null) doc['grand'] = (r['grand_total'] as num).toDouble().abs();
+        if (r['refund_entry'] != null) doc['refund_entry'] = r['refund_entry'];
+        if (doc['kind'] == 'stock_count') {
+          doc['server_variance'] = r['variance'];
+          doc['variance_value'] = r['variance_value'];
+        }
         await LocalStore.docs.put(id, doc);
         await LocalStore.queue.delete(keys[i]);
         if (doc['kind'] == 'customer') await _customerSynced(id!, r['name'].toString(), r['customer_name']?.toString());
@@ -1501,6 +1668,16 @@ class AppState extends ChangeNotifier {
   /// Copies ERPNext's current version onto the phone's copy of a van invoice.
   /// Returns a description when something meaningful changed, else null.
   String? _applyServer(Map<String, dynamic> d, Map<String, dynamic> inv) {
+    if (d['kind'] == 'return') {
+      final cancelled = inv['docstatus'] == 2 && d['erp_status'] != 'Cancelled';
+      d
+        ..['name'] = inv['name']
+        ..['grand'] = ((inv['grand_total'] ?? d['grand']) as num).toDouble().abs()
+        ..['erp_status'] = inv['docstatus'] == 2 ? 'Cancelled' : inv['status']
+        ..['server_modified'] = inv['modified'];
+      if (cancelled) d['changed_note'] = 'Return cancelled in ERPNext';
+      return cancelled ? d['changed_note'] as String : null;
+    }
     final items = (inv['items'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final known = d['server_modified'] != null;
     String? what;

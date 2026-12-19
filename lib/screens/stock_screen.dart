@@ -5,6 +5,7 @@ import '../main.dart';
 import '../state/app_state.dart';
 import 'invoice_screen.dart';
 import 'scanner_screen.dart';
+import 'stock_ops_screens.dart';
 import 'widgets.dart';
 
 /// Small dialog buttons (the theme's buttons are full-width, which dialogs can't fit).
@@ -184,6 +185,21 @@ class _StockScreenState extends State<StockScreen> {
           const Text('Van stock', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           Text(s.warehouse, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ]),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => switch (v) { 'damage' => const DamagedStockScreen(), 'return' => const SalesReturnScreen(), _ => const StockCountScreen() },
+              ),
+            ),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'count', child: Text('Stock count (end of day)')),
+              PopupMenuItem(value: 'damage', child: Text('Damaged stock')),
+              PopupMenuItem(value: 'return', child: Text('Sales return')),
+            ],
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: s.sync,

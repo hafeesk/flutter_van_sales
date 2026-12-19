@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import 'stock_ops_screens.dart';
 import 'widgets.dart';
 
 List<String> _modes(AppState s) => (s.profile['modes'] as List? ?? []).map((m) => m['mode'].toString()).toList();
@@ -216,6 +217,27 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
                 TextSpan(text: ' in ${sum['invoice_count']} invoices this shift. Let\'s check the money, then close your shift.'),
               ]),
             ),
+            if ((sum['return_count'] ?? 0) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Includes ${sum['return_count']} returns of ${s.money(sum['returns_total'] as num)} ${s.currency}.',
+                    style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+              ),
+            const SizedBox(height: 12),
+            s.stockDocsToday('stock_count').isNotEmpty
+                ? _check(true, 'Van stock counted', 'Variance ${s.money((s.stockDocsToday('stock_count').first['variance_value'] ?? 0) as num)} ${s.currency}')
+                : Material(
+                    color: AppColors.accentBg,
+                    borderRadius: BorderRadius.circular(18),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      leading: const Icon(Icons.fact_check_outlined, color: AppColors.accent),
+                      title: const Text('Count van stock', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Check what is left on the van before closing'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockCountScreen())),
+                    ),
+                  ),
             const SizedBox(height: 12),
             sum['online'] == true
                 ? _check(true, 'Everything is saved', 'All sales and payments are in ERPNext')

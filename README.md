@@ -35,6 +35,12 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## Sales return, damaged stock, stock count (⋮ menu and Van stock ⋮)
+- **Sales return:** pick the customer, then one of their van invoices (qty limited to what is still returnable) or *Without invoice*. Each line **Good** (back on the van) or **Damaged** (to the POS Profile's *Van Damaged Warehouse*). Reason, then **Credit to account** or **Pay back** by a payment mode. Becomes a Sales Invoice return (credit note); pay back adds a Pay Payment Entry. Works offline.
+- **Damaged stock:** damaged / expired items in the van → Stock Entry (Material Transfer to the damaged warehouse, or Material Issue write-off when none is set), with reason.
+- **Stock count (end of day):** counted vs expected per item, short / over in qty and value, filters (not counted, differences), "Rest as expected", note for the office. POS Profile *Van Stock Count Variance*: **Adjust stock** (submitted Stock Reconciliation), **Supervisor review** (Draft), **Record only** (comment on the shift). Close shift prompts for the count.
+- Shift totals subtract returns and cash refunds.
+
 ## Opening / closing entry & date reports (⋮ menu)
 - **Opening entry:** shows the open POS Opening Entry (number or "waiting for signal", start time, van, warehouse, opening amounts) with a shortcut to **Closing entry (End my day)**.
 - **Daily sales report:** From–To dates (Today, Yesterday, Last 7 days, This month or pick dates): total, paid now, on credit, VAT, totals by day and every invoice (tap to open/print). Works offline from the phone.
