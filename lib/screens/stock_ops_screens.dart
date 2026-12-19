@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../data/local_store.dart';
 import '../main.dart';
 import '../state/app_state.dart';
+import 'einvoice_screen.dart';
+import 'print_preview.dart';
 import 'widgets.dart';
 
 String _q(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
@@ -202,8 +204,23 @@ class _SalesReturnScreenState extends State<SalesReturnScreen> {
                 textAlign: TextAlign.center),
             const SizedBox(height: 12),
             ErpNumber(id, label: 'Credit note no'),
+            EinvoicePanel(doc),
           ]),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+          actions: [
+            TextButton.icon(
+              onPressed: () async {
+                final now = s.localDoc(id) ?? doc;
+                try {
+                  await printWithPreview(ctx, invoiceDocs(s, {...now, 'is_return': true}, what: 'invoice'), copies: 1);
+                } catch (e) {
+                  if (ctx.mounted) toast(ctx, e.toString(), error: true);
+                }
+              },
+              icon: const Icon(Icons.print_outlined),
+              label: const Text('Print credit note'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+          ],
         ),
       );
       if (mounted) Navigator.pop(context);

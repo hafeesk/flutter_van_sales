@@ -6,6 +6,7 @@ import '../main.dart';
 import '../state/app_state.dart';
 import 'collect_screen.dart';
 import 'date_reports_screen.dart';
+import 'einvoice_screen.dart';
 import 'stock_ops_screens.dart';
 import 'invoices_screen.dart';
 import 'location_screen.dart';
@@ -35,6 +36,8 @@ class HomeScreen extends StatelessWidget {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const RouteScreen()));
       case 'printer':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterScreen()));
+      case 'einv':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const EinvoiceScreen()));
       case 'return':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesReturnScreen()));
       case 'damage':
@@ -143,6 +146,7 @@ class HomeScreen extends StatelessWidget {
                         PopupMenuItem(value: 'r_collection', child: Text('Payment collection report')),
                         PopupMenuDivider(),
                         PopupMenuItem(value: 'invoices', child: Text('Invoices')),
+                        PopupMenuItem(value: 'einv', child: Text('E-invoices (UAE)')),
                         PopupMenuItem(value: 'drafts', child: Text('Draft invoices')),
                         PopupMenuItem(value: 'route', child: Text('Full route list')),
                         PopupMenuItem(value: 'reprint', child: Text('Reprint last invoice')),

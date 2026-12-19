@@ -35,6 +35,11 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## UAE e-invoicing (⋮ › E-invoices)
+- Uses the site's **einvoice_erpgulf** app (your ASP, e.g. Amaudit). POS Profile **Van E-Invoice**: *Off*, *Auto on sync* (each van invoice / return is queued to the ASP as soon as it syncs), *Manual from app*.
+- **Invoice details** show the e-invoice status (Not sent / Queued / Sent / Reported / Rejected / Failed), Document ID and FTA reporting status, with **Send e-invoice** and **Status** (asks the ASP). The **E-invoices** screen lists all van invoices and credit notes with filters, **Send all unsent** and refresh.
+- The receipt prints the e-invoice Document ID once known. New customers take **TRN (15 digits)**, **trade licence** and **emirate**. Returns can set the credit note reason (POS Profile *Van Credit Note Reason Code*).
+
 ## Sales return, damaged stock, stock count (⋮ menu and Van stock ⋮)
 - **Sales return:** pick the customer, then one of their van invoices (qty limited to what is still returnable) or *Without invoice*. Each line **Good** (back on the van) or **Damaged** (to the POS Profile's *Van Damaged Warehouse*). Reason, then **Credit to account** or **Pay back** by a payment mode. Becomes a Sales Invoice return (credit note); pay back adds a Pay Payment Entry. Works offline.
 - **Damaged stock:** damaged / expired items in the van → Stock Entry (Material Transfer to the damaged warehouse, or Material Issue write-off when none is set), with reason.

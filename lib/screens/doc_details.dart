@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import 'einvoice_screen.dart';
 import 'invoice_screen.dart';
 import 'print_preview.dart';
 import 'widgets.dart';
@@ -79,6 +80,7 @@ void showInvoiceDetails(BuildContext context, Map<String, dynamic> d) {
       _row('Total ${s.currency}', s.money(d['grand'] as num), bold: true),
       if (d['outstanding'] != null && (d['outstanding'] as num) > 0) _row('Still to pay', s.money(d['outstanding'] as num)),
       _row('Sale type', d['on_credit'] == true ? 'Credit' : 'Paid'),
+      if (d['source'] != 'erpnext' && d['draft'] != true && !voided) EinvoicePanel(d),
       const SizedBox(height: 16),
       if (d['draft'] == true && !voided) ...[
         Container(

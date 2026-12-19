@@ -224,6 +224,7 @@ List<RBlock> invoiceBlocks(AppState s, Map<String, dynamic> doc) {
     RCols(['VAN : ${p['name'] ?? s.posProfile}', 'SALESMAN : ${(doc['user'] ?? s.user).toString().split('@').first.toUpperCase()}'], [1, 1], [l, rt], scale: 0.95),
     RCols(['CUSTOMER : ${s.customerName(doc['customer'])}'], [1], [l], scale: 0.95),
     if (custTrn.isNotEmpty) RCols(['CUSTOMER TRN : $custTrn'], [1], [l], scale: 0.95),
+    if ((doc['einv_document_id'] ?? '').toString().isNotEmpty) RCols(['E-INVOICE ID : ${doc['einv_document_id']}'], [1], [l], scale: 0.9),
     RRule(dashed: true),
     RCols(['DESCRIPTION', 'QTY', 'PRICE', 'TOTAL'], [10, 3, 4, 4], [l, c, rt, rt], scale: 0.95, bold: true),
     RRule(dashed: true),

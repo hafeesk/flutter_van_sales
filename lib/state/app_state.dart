@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
 
@@ -1029,6 +1030,91 @@ class AppState extends ChangeNotifier {
     sync();
   }
 
+  // ================= UAE e-invoicing (einvoice_erpgulf / ASP) =================
+  /// Off | Auto on sync | Manual from app (POS Profile "Van E-Invoice").
+  String get einvoiceMode => (profile['einvoice_mode'] ?? 'Off').toString();
+  bool get einvoiceOn => einvoiceMode != 'Off';
+  static const _einvKeys = ['einv_status', 'einv_sent', 'einv_reporting', 'einv_document_id'];
+
+  void _applyEinv(Map<String, dynamic> d, Map<String, dynamic> from) {
+    for (final k in _einvKeys) {
+      if (from.containsKey(k)) d[k] = from[k];
+    }
+  }
+
+  /// Van invoices and returns that are (or should be) e-invoices: in ERPNext, submitted, not cancelled.
+  List<Map<String, dynamic>> get einvoiceDocs => localDocs
+      .where((d) => (d['kind'] == 'invoice' || d['kind'] == 'return') && d['status'] == 'synced' && d['draft'] != true && !isVoid(d) && (d['name'] ?? '').toString().isNotEmpty)
+      .toList()
+    ..sort((a, b) => '${b['created']}'.compareTo('${a['created']}'));
+
+  /// Not sent | Sent | Reported | Rejected | Failed, with a chip colour.
+  ({String label, String kind}) einvoiceStatus(Map<String, dynamic> d) {
+    if (d['status'] != 'synced' || (d['name'] ?? '').toString().isEmpty) return (label: 'E-invoice after sync', kind: 'neutral');
+    final st = (d['einv_status'] ?? (einvoiceMode == 'Auto on sync' ? 'Queued' : 'Not sent')).toString();
+    return switch (st) {
+      'Reported' => (label: 'E-invoice reported', kind: 'good'),
+      'Sent' => (label: 'E-invoice sent', kind: 'warn'),
+      'Queued' => (label: 'E-invoice queued', kind: 'neutral'),
+      'Rejected' => (label: 'E-invoice rejected', kind: 'bad'),
+      'Failed' => (label: 'E-invoice failed', kind: 'bad'),
+      _ => (label: 'E-invoice not sent', kind: 'warn'),
+    };
+  }
+
+  bool einvoiceCanSend(Map<String, dynamic> d) =>
+      einvoiceOn && d['status'] == 'synced' && (d['name'] ?? '').toString().isNotEmpty && d['draft'] != true && !isVoid(d) && !const {'Sent', 'Reported'}.contains(d['einv_status']);
+
+  Future<void> _saveEinv(String name, Map<String, dynamic> r) async {
+    final d = _localByName(name);
+    if (d == null) return;
+    _applyEinv(d, r);
+    await LocalStore.docs.put(d['localId'], d);
+  }
+
+  /// Sends one invoice / return to the ASP now. Returns a line for the driver.
+  Future<String> sendEinvoice(Map<String, dynamic> d) async {
+    if (!einvoiceCanSend(d)) throw ErpException('This invoice can\'t be sent as an e-invoice now.');
+    final r = Map<String, dynamic>.from(await client.post('van_sales.einvoice.send', {'pos_profile': posProfile, 'invoice': d['name']}) as Map);
+    await _saveEinv(d['name'], r);
+    notifyListeners();
+    final st = einvoiceStatus({...d, ...r});
+    final msg = (r['message'] ?? '').toString().trim();
+    return msg.isEmpty ? st.label : '${st.label} · $msg';
+  }
+
+  /// Sends every unsent / failed e-invoice. Returns (sent, failed).
+  Future<(int, int)> sendAllEinvoices() async {
+    var ok = 0, bad = 0;
+    for (final d in einvoiceDocs.where(einvoiceCanSend).toList()) {
+      try {
+        await sendEinvoice(d);
+        final now = _localByName(d['name']);
+        if (now?['einv_status'] == 'Sent' || now?['einv_status'] == 'Reported') {
+          ok++;
+        } else {
+          bad++;
+        }
+      } catch (_) {
+        bad++;
+      }
+    }
+    return (ok, bad);
+  }
+
+  /// Asks ERPNext (and the ASP for ones not final) for the latest status.
+  Future<void> refreshEinvoices([List<Map<String, dynamic>>? docs]) async {
+    final names = (docs ?? einvoiceDocs.where((d) => !const {'Reported', 'Rejected'}.contains(d['einv_status'])).take(50).toList())
+        .map((d) => d['name'].toString())
+        .toList();
+    if (names.isEmpty) return;
+    final res = await client.call('van_sales.einvoice.status', {'pos_profile': posProfile, 'invoices': jsonEncode(names), 'refresh': '1'});
+    for (final r in (res as List? ?? []).cast<Map>()) {
+      await _saveEinv(r['name'].toString(), Map<String, dynamic>.from(r));
+    }
+    notifyListeners();
+  }
+
   // ================= sales return / damaged stock / stock count =================
   String get damagedWarehouse => (profile['damaged_warehouse'] ?? '').toString();
   String get stockCountMode => (profile['stock_count_mode'] ?? 'Supervisor review').toString();
@@ -1353,7 +1439,7 @@ class AppState extends ChangeNotifier {
 
   /// Saves a new customer on the phone and queues it for ERPNext.
   /// Returns the name to sell to now ('local:<id>' until it syncs).
-  Future<String> addCustomer({required String name, String mobile = '', String taxId = '', String address = '', String city = ''}) async {
+  Future<String> addCustomer({required String name, String mobile = '', String taxId = '', String address = '', String city = '', String tradeLicense = '', String emirate = ''}) async {
     final id = _uuid.v4();
     await _enqueue(id, {
       'kind': 'customer',
@@ -1363,6 +1449,8 @@ class AppState extends ChangeNotifier {
       'tax_id': taxId.trim(),
       'address_line1': address.trim(),
       'city': city.trim(),
+      'trade_license': tradeLicense.trim(),
+      'emirate': emirate,
       'territory': territory,
       'date': today,
       'created': DateTime.now().toIso8601String(),
@@ -1657,7 +1745,7 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? _localByName(String? name) {
     if (name == null || name.isEmpty) return null;
     for (final d in localDocs) {
-      if ((d['kind'] == 'invoice' || d['kind'] == 'payment') && (d['name'] == name || d['amended_from_name'] == name)) return d;
+      if ((d['kind'] == 'invoice' || d['kind'] == 'payment' || d['kind'] == 'return') && (d['name'] == name || d['amended_from_name'] == name)) return d;
     }
     return null;
   }
@@ -1668,6 +1756,7 @@ class AppState extends ChangeNotifier {
   /// Copies ERPNext's current version onto the phone's copy of a van invoice.
   /// Returns a description when something meaningful changed, else null.
   String? _applyServer(Map<String, dynamic> d, Map<String, dynamic> inv) {
+    _applyEinv(d, inv);
     if (d['kind'] == 'return') {
       final cancelled = inv['docstatus'] == 2 && d['erp_status'] != 'Cancelled';
       d

@@ -119,6 +119,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               Wrap(spacing: 6, runSpacing: 6, children: [
                 StatusChip(st.label, st.kind),
                 StatusChip(d['source'] == 'van' ? 'From van' : 'From ERPNext', d['source'] == 'van' ? 'neutral' : 'warn'),
+                if (s.einvoiceOn && d['draft'] != true && !cancelled) StatusChip(s.einvoiceStatus(d).label, s.einvoiceStatus(d).kind),
               ]),
               if (d['changed_note'] != null) ...[
                 const SizedBox(height: 8),
