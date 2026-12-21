@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../main.dart';
 import '../services/printer.dart';
 import '../state/app_state.dart';
+import 'car_wash.dart';
 import 'edit_line_sheet.dart';
 import 'invoice_screen.dart';
 import 'new_customer_screen.dart';
@@ -199,6 +200,7 @@ class ReviewStep extends StatelessWidget {
                 child: const Text('Editing a draft invoice. "Save as draft" keeps it a draft; "Pays now" or "Add to their account" submits it.',
                     style: TextStyle(fontSize: 13)),
               ),
+            if (s.isCarWash) const VehicleCard(),
             Row(children: [
               const Expanded(child: Text('Check the order', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('+ Add more', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
@@ -230,7 +232,7 @@ class ReviewStep extends StatelessWidget {
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(it['item_name'] ?? code, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                            Text('${fmtQty(s.onVan(code))} on van', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                            if (!s.isCarWash) Text('${fmtQty(s.onVan(code))} on van', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                           ]),
                         ),
                         IconButton(
@@ -269,9 +271,15 @@ class ReviewStep extends StatelessWidget {
         const Text('How will they pay?', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         FilledButton(
-          onPressed: s.cart.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PayStep())),
+          onPressed: s.cart.isEmpty
+              ? null
+              : () {
+                  if (s.isCarWash && s.cartVehicleNo.trim().length < 2) return toast(context, 'Enter the vehicle plate number', error: true);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const PayStep()));
+                },
           child: const Text('Pays now'),
         ),
+        if (!(s.isCarWash && cust == s.walkinCustomer)) ...[
         const SizedBox(height: 10),
         OutlinedButton(
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(64)),
@@ -281,6 +289,7 @@ class ReviewStep extends StatelessWidget {
             Text(creditText, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: creditOk ? AppColors.good : AppColors.bad)),
           ]),
         ),
+        ],
         const SizedBox(height: 4),
         TextButton.icon(
           onPressed: s.cart.isEmpty ? null : () => _draft(context, s),

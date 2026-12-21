@@ -108,7 +108,10 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(s.customerName(d['customer']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                Expanded(
+                    child: Text(
+                        (d['vehicle_no'] ?? '').toString().isNotEmpty ? '${d['vehicle_no']} · ${s.customerName(d['customer'])}' : s.customerName(d['customer']),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
                 Text(s.money(d['grand'] as num),
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, decoration: cancelled ? TextDecoration.lineThrough : null)),
               ]),

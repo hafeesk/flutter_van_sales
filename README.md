@@ -35,6 +35,11 @@ An offline-first van sales app for ERPNext v15 and v16. It has four screens, mat
 - **Sale complete** prints the receipt automatically (with Print again), can send the receipt on WhatsApp, and offers **Next customer**.
 - **End my day** is a checklist: everything saved, then count each payment mode against the expected amount, then close the shift.
 
+## Car wash mode (POS Profile › Van App Mode = Car wash)
+- Home: **New wash** (straight to services for the walk-in customer = POS Profile *Customer*), **Account customer** (fleets / companies, credit allowed), **Find vehicle** (plate history), Collection, reports, End my day.
+- Check-the-order step asks the **plate number** (required), **vehicle type** and **washer** (lists from the POS Profile); **Last washes** shows the plate's history. Saved on the Sales Invoice (*Vehicle No / Type / Washer*), printed on the receipt, shown in Invoices.
+- Use non-stock service items for washes; van stock labels and the end-of-day count are hidden.
+
 ## UAE e-invoicing (⋮ › E-invoices)
 - Uses the site's **einvoice_erpgulf** app (your ASP, e.g. Amaudit). POS Profile **Van E-Invoice**: *Off*, *Auto on sync* (each van invoice / return is queued to the ASP as soon as it syncs), *Manual from app*.
 - **Invoice details** show the e-invoice status (Not sent / Queued / Sent / Reported / Rejected / Failed), Document ID and FTA reporting status, with **Send e-invoice** and **Status** (asks the ASP). The **E-invoices** screen lists all van invoices and credit notes with filters, **Send all unsent** and refresh.

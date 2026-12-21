@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../state/app_state.dart';
+import 'car_wash.dart';
 import 'collect_screen.dart';
 import 'date_reports_screen.dart';
 import 'einvoice_screen.dart';
@@ -281,7 +282,21 @@ class HomeScreen extends StatelessWidget {
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
                 childAspectRatio: 1.4,
-                children: [
+                children: s.isCarWash
+                    ? [
+                        _Tile(Icons.local_car_wash_outlined, 'New wash', s.walkinCustomer.isEmpty ? 'Pick customer' : 'Walk-in · cash', const [Color(0xFF2563EB), Color(0xFF1D4ED8)],
+                            () => startWash(context)),
+                        _Tile(Icons.person_outline, 'Account customer', 'Fleet / company', const [Color(0xFF0891B2), Color(0xFF0E7490)], () => startSale(context)),
+                        _Tile(Icons.search, 'Find vehicle', 'Plate history', const [Color(0xFFD97706), Color(0xFFB45309)],
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FindVehicleScreen()))),
+                        _Tile(Icons.payments_outlined, 'Collection', 'Take a payment', const [Color(0xFF059669), Color(0xFF047857)],
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()))),
+                        _Tile(Icons.bar_chart_rounded, 'My reports', '$invoicesToday washes today', const [Color(0xFF7C3AED), Color(0xFF6D28D9)],
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyReportsScreen()))),
+                        _Tile(Icons.nightlight_outlined, 'End my day', 'Close shift', const [Color(0xFF334155), Color(0xFF1E293B)],
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloseShiftScreen()))),
+                      ]
+                    : [
                   _Tile(Icons.shopping_cart_outlined, 'New sale', 'Pick a shop', const [Color(0xFF2563EB), Color(0xFF1D4ED8)], () => startSale(context)),
                   _Tile(Icons.payments_outlined, 'Collection', 'Take a payment', const [Color(0xFF059669), Color(0xFF047857)],
                       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectScreen()))),

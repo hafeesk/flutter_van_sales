@@ -224,6 +224,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
                     style: const TextStyle(fontSize: 14, color: AppColors.muted)),
               ),
             const SizedBox(height: 12),
+            if (!s.isCarWash)
             s.stockDocsToday('stock_count').isNotEmpty
                 ? _check(true, 'Van stock counted', 'Variance ${s.money((s.stockDocsToday('stock_count').first['variance_value'] ?? 0) as num)} ${s.currency}')
                 : Material(

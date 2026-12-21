@@ -436,7 +436,7 @@ class _ListRow extends StatelessWidget {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-              decoration: InputDecoration(labelText: 'Quantity', helperText: '${fmtQty(max)} on the van', errorText: err),
+              decoration: InputDecoration(labelText: 'Quantity', helperText: s.isCarWash ? null : '${fmtQty(max)} on the van', errorText: err),
               onSubmitted: (_) => ok(),
             ),
             actions: [
@@ -491,7 +491,7 @@ class _ListRow extends StatelessWidget {
                 Text.rich(TextSpan(children: [
                   TextSpan(text: s.money(s.priceOf(code)), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
                   TextSpan(
-                    text: sold != null ? '  · ${fmtQty(sold!)} sold' : '  · ${fmtQty(s.onVan(code))} left',
+                    text: sold != null ? '  · ${fmtQty(sold!)} sold' : s.isCarWash ? '' : '  · ${fmtQty(s.onVan(code))} left',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,

@@ -263,7 +263,8 @@ class AppState extends ChangeNotifier {
     }
     return _customerIndex![name];
   }
-  String customerName(String? name) => customer(name)?['customer_name'] ?? name ?? '';
+  String customerName(String? name) =>
+      customer(name)?['customer_name'] ?? (name != null && name == walkinCustomer && '${profile['walkin_customer_name'] ?? ''}'.isNotEmpty ? profile['walkin_customer_name'] : name) ?? '';
   Map<String, dynamic>? item(String code) {
     if (!identical(_itemIndexFor, items) || _itemIndex!.length != items.length) {
       _itemIndex = {for (final i in items) i['item_code'].toString(): i};
@@ -481,7 +482,50 @@ class AppState extends ChangeNotifier {
     cart.clear();
     cartRates.clear();
     editingDraftId = null;
+    cartVehicleNo = '';
+    cartVehicleType = '';
+    cartWasher = '';
     notifyListeners();
+  }
+
+  // ================= car wash mode (POS Profile "Van App Mode") =================
+  bool get isCarWash => profile['business_mode'] == 'Car wash';
+  String get walkinCustomer => (profile['walkin_customer'] ?? '').toString();
+  List<String> get vehicleTypes => [for (final t in (profile['vehicle_types'] as List? ?? [])) t.toString()];
+  List<String> get washers => [for (final t in (profile['washers'] as List? ?? [])) t.toString()];
+  String cartVehicleNo = '', cartVehicleType = '', cartWasher = '';
+
+  void setVehicle({String? no, String? type, String? washer}) {
+    if (no != null) cartVehicleNo = no.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trimLeft();
+    if (type != null) cartVehicleType = type;
+    if (washer != null) cartWasher = washer;
+    notifyListeners();
+  }
+
+  /// Last washes of a plate: ERPNext when online, this phone otherwise.
+  Future<List<Map<String, dynamic>>> vehicleHistory(String plate) async {
+    final q = plate.trim().toUpperCase();
+    if (q.length < 2) return [];
+    try {
+      final r = await client.call('van_sales.api.vehicle_history', {'pos_profile': posProfile, 'vehicle_no': q});
+      return [for (final x in (r as List)) Map<String, dynamic>.from(x as Map)];
+    } catch (_) {
+      return [
+        for (final d in localDocs.where((d) => d['kind'] == 'invoice' && '${d['vehicle_no'] ?? ''}'.contains(q)).toList()
+          ..sort((a, b) => '${b['created']}'.compareTo('${a['created']}')))
+          {
+            'name': d['name'] ?? 'Not synced yet',
+            'customer': d['customer'],
+            'customer_name': customerName(d['customer']),
+            'posting_date': d['date'],
+            'grand_total': d['grand'],
+            'van_vehicle_no': d['vehicle_no'],
+            'van_vehicle_type': d['vehicle_type'],
+            'van_washer': d['washer'],
+            'items': [for (final l in LocalStore.list(d['lines'])) '${l['item_name']} × ${l['qty']}'],
+          }
+      ].take(10).toList();
+    }
   }
 
   /// Draft invoice being edited in the sale screens (its localId), or null.
@@ -515,6 +559,7 @@ class AppState extends ChangeNotifier {
     if (shift == null) return 'Open a shift first.';
     if (cartCustomer == null) return 'Choose a customer first.';
     if (cart.isEmpty) return 'Add at least one item.';
+    if (isCarWash && cartVehicleNo.trim().length < 2) return 'Enter the vehicle plate number.';
     for (final e in cart.entries) {
       if (rateOf(e.key) <= 0) return 'No price for ${item(e.key)?['item_name'] ?? e.key} in ${profile['price_list']}.';
     }
@@ -544,6 +589,9 @@ class AppState extends ChangeNotifier {
       'user': user,
       'customer': cartCustomer,
       'date': today,
+      if (cartVehicleNo.trim().isNotEmpty) 'vehicle_no': cartVehicleNo.trim(),
+      if (cartVehicleType.isNotEmpty) 'vehicle_type': cartVehicleType,
+      if (cartWasher.isNotEmpty) 'washer': cartWasher,
       'lines': cart.entries
           .map((e) => {
                 'item_code': e.key,
@@ -1757,6 +1805,7 @@ class AppState extends ChangeNotifier {
   /// Returns a description when something meaningful changed, else null.
   String? _applyServer(Map<String, dynamic> d, Map<String, dynamic> inv) {
     _applyEinv(d, inv);
+    if ((inv['van_vehicle_no'] ?? '').toString().isNotEmpty) d['vehicle_no'] = inv['van_vehicle_no'];
     if (d['kind'] == 'return') {
       final cancelled = inv['docstatus'] == 2 && d['erp_status'] != 'Cancelled';
       d
@@ -1944,6 +1993,9 @@ class AppState extends ChangeNotifier {
         'erp_status': inv['docstatus'] == 2 ? 'Cancelled' : inv['status'],
         'status': 'synced',
         'user': inv['owner'],
+        if (inv['van_vehicle_no'] != null) 'vehicle_no': inv['van_vehicle_no'],
+        if (inv['van_vehicle_type'] != null) 'vehicle_type': inv['van_vehicle_type'],
+        if (inv['van_washer'] != null) 'washer': inv['van_washer'],
       };
 
   /// Plain-language status for an invoice row.
